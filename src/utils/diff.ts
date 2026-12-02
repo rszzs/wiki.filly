@@ -14,6 +14,40 @@ export interface FieldDiffItem {
   tokens: DiffToken[];
 }
 
+export function getUtf8ByteLength(text: string): number {
+  if (!text) return 0;
+  try {
+    return new TextEncoder().encode(text).length;
+  } catch {
+    return text.length * 2;
+  }
+}
+
+export function computeSnapshotByteSize(snap: Partial<ArticleSnapshot> | undefined): number {
+  if (!snap) return 0;
+  const parts = [
+    snap.name ?? '',
+    snap.subtitle ?? '',
+    snap.summary ?? '',
+    snap.field ?? '',
+    snap.notableWorks ?? '',
+    snap.imageUrl ?? '',
+    snap.imageCaption ?? '',
+    ...(Array.isArray(snap.infoboxRows) ? snap.infoboxRows.map((r) => `${r.label}:${r.value}`) : []),
+    ...(Array.isArray(snap.categories) ? snap.categories : []),
+    ...(Array.isArray(snap.subcategories) ? snap.subcategories : []),
+    ...(Array.isArray(snap.sections) ? snap.sections.map((s) => `${s.title}\n${s.content}`) : []),
+    ...(Array.isArray(snap.references) ? snap.references.map((r) => r.text) : [])
+  ];
+  return getUtf8ByteLength(parts.join('\n'));
+}
+
+export function formatByteDelta(delta: number): string {
+  if (delta === 0) return '0 بايت';
+  const sign = delta > 0 ? '+' : '-';
+  return `${sign}${Math.abs(delta).toLocaleString('en-US')} بايت`;
+}
+
 function tokenizeForDiff(text: string): string[] {
   if (!text) return [];
   const matches = text.match(/\S+|\s+/g);
@@ -104,7 +138,7 @@ export function buildDiffComparison(
   const emptySnapshot: ArticleSnapshot = {
     name: '',
     subtitle: '',
-    portal: proposed.portal ?? 'شخصيات وأعلام',
+    portal: proposed.portal ?? 'المقالات والدراسات',
     articleType: proposed.articleType ?? inferArticleType(proposed),
     summary: '',
     field: '',
@@ -116,11 +150,13 @@ export function buildDiffComparison(
     clanAffiliation: '',
     geographicLocation: '',
     administrativeRegion: '',
+    historicalAdminDivision: '',
     coordinates: '',
     populationEstimate: '',
     relatedClans: '',
     historicalEra: '',
     notableWorks: '',
+    infoboxRows: [],
     imageUrl: '',
     imageCaption: '',
     categories: [],
@@ -155,6 +191,8 @@ export function buildDiffComparison(
       ? [
           { key: 'geographicLocation' as const, label: 'الموقع الجغرافي' },
           { key: 'administrativeRegion' as const, label: 'المحافظة / الإقليم / الدولة' },
+          { key: 'historicalAdminDivision' as const, label: 'التقسيم الإداري التاريخي' },
+          { key: 'historicalEra' as const, label: 'الحقبة الزمنية التاريخية' },
           { key: 'coordinates' as const, label: 'الإحداثيات الجغرافية' },
           { key: 'populationEstimate' as const, label: 'التقدير السكاني' },
           { key: 'relatedClans' as const, label: 'العشائر والأعلام المرتبطة' }
@@ -270,6 +308,20 @@ export function buildDiffComparison(
         tokens: [{ type: 'removed', text: oldSectionText }]
       });
     }
+  });
+
+  const oldInfobox = (base.infoboxRows ?? []).map((r) => `${r.label}: ${r.value}`).join('\n');
+  const newInfobox = (proposed.infoboxRows ?? []).map((r) => `${r.label}: ${r.value}`).join('\n');
+  items.push({
+    key: 'infoboxRows',
+    label: 'صفوف بطاقة المعلومات (Infobox)',
+    oldValue: oldInfobox,
+    newValue: newInfobox,
+    hasChanges: oldInfobox !== newInfobox,
+    tokens:
+      oldInfobox !== newInfobox
+        ? computeWordDiff(oldInfobox, newInfobox)
+        : [{ type: 'equal', text: newInfobox }]
   });
 
   const oldRefs = base.references.map((r) => `[${r.id}] ${r.text}`).join('\n');

@@ -1,20 +1,33 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { FilePlus2, Menu, Moon, Search, Sun, X } from 'lucide-react';
+import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Article,
-  SystemSettings,
-  getEffectiveSubcategories,
-  getPlaceLocationSummary,
-  inferArticleType
-} from '../types/encyclopedia';
-import {
-  getArticlePath,
-  getHomePath,
-  shouldHandleClientNavigation
-} from '../utils/routes';
+  BookOpen,
+  FilePlus2,
+  Globe,
+  Menu,
+  Moon,
+  Search,
+  Sparkles,
+  Sun,
+  X
+} from 'lucide-react';
+import { useLanguage } from '../i18n/LanguageContext';
+import { getLocalizedArticle } from '../i18n/articleTranslations';
+import { getSiteBrand } from '../i18n/translations';
+import { Article, SystemSettings, WikiPortal } from '../types/encyclopedia';
+import { getHomePath, shouldHandleClientNavigation } from '../utils/routes';
+import { stripWikitext } from './CitationText';
 import { PortraitMedallion } from './PortraitMedallion';
 
-export type PublicPage = 'home' | 'directory' | 'article';
+export type PublicPage =
+  | 'home'
+  | 'directory'
+  | 'article'
+  | 'about'
+  | 'search'
+  | 'legal'
+  | 'contributions'
+  | 'sitemap'
+  | 'not-found';
 
 interface HeaderProps {
   articles: Article[];
@@ -22,10 +35,21 @@ interface HeaderProps {
   isDarkMode: boolean;
   onToggleDarkMode: () => void;
   onNavigateHome: () => void;
-  onSelectArticle: (articleId: string) => void;
-  onOpenNewArticle: () => void;
+  onSelectArticle: (id: string) => void;
+  onOpenSearch?: (query?: string) => void;
+  onOpenNewArticle: (opts?: { initialTitle?: string; initialPortal?: WikiPortal } | string) => void;
   onToggleMobileSidebar: () => void;
 }
+
+const normalizeSearchText = (value: string): string =>
+  value
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 export function Header({
   articles,
@@ -34,70 +58,261 @@ export function Header({
   onToggleDarkMode,
   onNavigateHome,
   onSelectArticle,
+  onOpenSearch,
   onOpenNewArticle,
   onToggleMobileSidebar
 }: HeaderProps) {
+  const { lang, isEn, isRtl, toggleLang } = useLanguage();
+  const brand = getSiteBrand(lang, settings.siteName, settings.siteSubtitle);
+  const searchPlaceholder = isEn
+    ? 'Search biographies, cities, tribes, or documents...'
+    : 'ابحث في الشخصيات، المدن، العشائر، أو الوثائق...';
+
   const [query, setQuery] = useState('');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
-  const searchContainerRef = useRef<HTMLDivElement>(null);
+  const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const desktopSearchRef = useRef<HTMLDivElement>(null);
+  const mobileSearchRef = useRef<HTMLDivElement>(null);
+  const mobileInputRef = useRef<HTMLInputElement>(null);
 
   const trimmedQuery = query.trim();
+  const normalizedQuery = useMemo(() => normalizeSearchText(trimmedQuery), [trimmedQuery]);
 
   const searchResults = useMemo(() => {
-    if (!trimmedQuery) return [];
-    const q = trimmedQuery.toLowerCase();
-    return articles.filter(
-      (a) =>
-        a.name.toLowerCase().includes(q) ||
-        a.subtitle.toLowerCase().includes(q) ||
-        a.portal.toLowerCase().includes(q) ||
-        a.field.toLowerCase().includes(q) ||
-        a.birthplace.toLowerCase().includes(q) ||
-        (a.geographicLocation ?? '').toLowerCase().includes(q) ||
-        (a.administrativeRegion ?? '').toLowerCase().includes(q) ||
-        (a.clanAffiliation ?? '').toLowerCase().includes(q) ||
-        (a.historicalEra ?? '').toLowerCase().includes(q) ||
-        a.summary.toLowerCase().includes(q) ||
-        a.categories.some((c) => c.toLowerCase().includes(q)) ||
-        getEffectiveSubcategories(a).some((s) => s.toLowerCase().includes(q))
-    );
-  }, [articles, trimmedQuery]);
+    if (!normalizedQuery) return [];
+    const tokens = normalizedQuery.split(' ').filter(Boolean);
+
+    return articles
+      .map((art) => {
+        const loc = getLocalizedArticle(art, lang);
+        const nameNorm = normalizeSearchText(`${art.name} ${loc.name}`);
+        const subtitleNorm = normalizeSearchText(`${art.subtitle} ${loc.subtitle}`);
+        const summaryNorm = normalizeSearchText(
+          `${stripWikitext(art.summary)} ${stripWikitext(loc.summary)}`
+        );
+        const metaNorm = normalizeSearchText(
+          `${art.portal} ${loc.portalLabel} ${art.field} ${loc.field} ${art.categories.join(' ')} ${(art.subcategories ?? []).join(' ')}`
+        );
+
+        let score = 0;
+        if (nameNorm === normalizedQuery) score += 120;
+        else if (nameNorm.startsWith(normalizedQuery)) score += 90;
+        else if (nameNorm.includes(normalizedQuery)) score += 65;
+
+        if (subtitleNorm.includes(normalizedQuery)) score += 35;
+        if (metaNorm.includes(normalizedQuery)) score += 28;
+        if (summaryNorm.includes(normalizedQuery)) score += 16;
+
+        if (tokens.length > 1) {
+          const combined = `${nameNorm} ${subtitleNorm} ${metaNorm} ${summaryNorm}`;
+          if (tokens.every((t) => combined.includes(t))) {
+            score += 22;
+          }
+        }
+
+        return { article: art, loc, score };
+      })
+      .filter((item) => item.score > 0)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 7);
+  }, [articles, normalizedQuery, lang]);
+
+  const exactMatchExists = useMemo(() => {
+    if (!normalizedQuery) return false;
+    return articles.some((art) => {
+      const loc = getLocalizedArticle(art, lang);
+      return (
+        normalizeSearchText(art.name) === normalizedQuery ||
+        normalizeSearchText(loc.name) === normalizedQuery
+      );
+    });
+  }, [articles, normalizedQuery, lang]);
+
+  const canCreateFromQuery = trimmedQuery.length >= 2 && !exactMatchExists;
 
   useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (
-        searchContainerRef.current &&
-        !searchContainerRef.current.contains(event.target as Node)
-      ) {
+    setActiveIndex(0);
+  }, [normalizedQuery]);
+
+  useEffect(() => {
+    if (isMobileSearchOpen) {
+      window.setTimeout(() => mobileInputRef.current?.focus(), 40);
+    }
+  }, [isMobileSearchOpen]);
+
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      const target = event.target as Node;
+      const insideDesktop = desktopSearchRef.current?.contains(target);
+      const insideMobile = mobileSearchRef.current?.contains(target);
+      if (!insideDesktop && !insideMobile) {
         setIsDropdownOpen(false);
       }
     };
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setIsDropdownOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handleClickOutside);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
   }, []);
 
+  const handleSelectResult = (articleId: string) => {
+    onSelectArticle(articleId);
+    setQuery('');
+    setIsDropdownOpen(false);
+    setIsMobileSearchOpen(false);
+  };
+
+  const handleCreateFromQuery = () => {
+    const draft = trimmedQuery;
+    setQuery('');
+    setIsDropdownOpen(false);
+    setIsMobileSearchOpen(false);
+    onOpenNewArticle(draft);
+  };
+
+  const handleSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!trimmedQuery) {
+      if (onOpenSearch) {
+        onOpenSearch('');
+        setIsMobileSearchOpen(false);
+      }
+      return;
+    }
+    if (searchResults.length > 0 && activeIndex < searchResults.length) {
+      handleSelectResult(searchResults[activeIndex].article.id);
+    } else if (onOpenSearch) {
+      onOpenSearch(trimmedQuery);
+      setIsDropdownOpen(false);
+      setIsMobileSearchOpen(false);
+    } else if (canCreateFromQuery) {
+      handleCreateFromQuery();
+    }
+  };
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      setIsDropdownOpen(false);
+      setIsMobileSearchOpen(false);
+      return;
+    }
+    if (!isDropdownOpen || !trimmedQuery) return;
+    const totalItems = searchResults.length + (canCreateFromQuery ? 1 : 0);
+    if (totalItems === 0) return;
+
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev + 1) % totalItems);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIndex((prev) => (prev - 1 + totalItems) % totalItems);
+    }
+  };
+
+  const renderSearchDropdown = () => {
+    if (!isDropdownOpen || !trimmedQuery) return null;
+    return (
+      <div
+        role="listbox"
+        className="absolute top-full inset-x-0 mt-1.5 bg-white border border-[#a2a9b1] rounded-xs shadow-lg overflow-hidden z-50 max-h-[65vh] overflow-y-auto"
+      >
+        {searchResults.length > 0 ? (
+          <div className="divide-y divide-[#eaecf0]">
+            {searchResults.map(({ article, loc }, idx) => {
+              const isActive = idx === activeIndex;
+              return (
+                <button
+                  key={article.id}
+                  type="button"
+                  role="option"
+                  aria-selected={isActive}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onClick={() => handleSelectResult(article.id)}
+                  className={`w-full px-3 py-2.5 flex items-center gap-3 transition cursor-pointer ${
+                    isRtl ? 'text-right' : 'text-left'
+                  } ${isActive ? 'bg-[#eaf3ff]' : 'hover:bg-[#f8f9fa]'}`}
+                >
+                  <PortraitMedallion
+                    articleId={article.id}
+                    initials={article.initials}
+                    name={loc.name}
+                    tone={article.accentTone}
+                    imageUrl={article.imageUrl}
+                    size="sm"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-bold text-xs sm:text-sm text-[#202122] truncate">
+                        {loc.name}
+                      </span>
+                      <span className="text-[10.5px] font-medium text-[#14866d] shrink-0">
+                        {loc.portalLabel}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#54595d] truncate mt-0.5">{loc.subtitle}</p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="px-4 py-3 text-xs text-[#54595d]">
+            {isEn ? (
+              <>
+                No matching entries for <strong className="text-[#202122]">"{trimmedQuery}"</strong>.
+              </>
+            ) : (
+              <>
+                لا توجد مقالة مطابقة لـ <strong className="text-[#202122]">«{trimmedQuery}»</strong>.
+              </>
+            )}
+          </div>
+        )}
+
+        <div className="bg-[#f8f9fa] border-t border-[#eaecf0] flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+          {onOpenSearch && (
+            <button
+              type="button"
+              onClick={() => {
+                onOpenSearch(trimmedQuery);
+                setIsDropdownOpen(false);
+                setIsMobileSearchOpen(false);
+              }}
+              className="text-xs font-semibold text-[#3366cc] hover:underline inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>
+                {isEn ? `All results for "${trimmedQuery}"` : `عرض كافة النتائج لـ «${trimmedQuery}»`}
+              </span>
+            </button>
+          )}
+
+          {canCreateFromQuery && (
+            <button
+              type="button"
+              onClick={handleCreateFromQuery}
+              className="text-xs font-semibold text-[#14866d] hover:underline inline-flex items-center gap-1 cursor-pointer"
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{isEn ? `Create "${trimmedQuery}"` : `أنشئ «${trimmedQuery}»`}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-[#eaecf0]">
-      <div className="max-w-[1440px] mx-auto px-4 h-16 flex items-center justify-between gap-4">
-        {/* اليمين: زر القائمة الجانبية + شعار ويكي فيلي (يرجع للرئيسية عند النقر) */}
-        <div className="flex items-center gap-3 shrink-0">
+    <header className="wiki-site-header bg-white/95 backdrop-blur-md border-b border-[#eaecf0] sticky top-0 z-30">
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 h-14 flex items-center justify-between gap-2 sm:gap-4">
+        {/* Start: Mobile menu button + crisp single-line Brand Lockup */}
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 shrink-0">
           <button
             type="button"
             onClick={onToggleMobileSidebar}
-            className="p-2 rounded hover:bg-[#f8f9fa] text-[#202122] lg:hidden cursor-pointer"
-            title="القائمة الجانبية"
-            aria-label="فتح القائمة الجانبية"
+            className="lg:hidden inline-flex items-center justify-center w-10 h-10 -ms-1 rounded text-[#202122] hover:bg-[#f8f9fa] transition cursor-pointer shrink-0"
+            aria-label={isEn ? 'Open navigation menu' : 'فتح القائمة الجانبية'}
           >
-            <Menu className="w-5 h-5" />
+            <Menu className="w-5 h-5" aria-hidden="true" />
           </button>
 
           <a
@@ -108,79 +323,75 @@ export function Header({
                 onNavigateHome();
               }
             }}
-            className="flex items-center gap-3 group text-right"
-            title={settings.siteName}
+            className="flex items-center gap-2.5 group min-w-0"
           >
-            <div className="w-10 h-10 rounded-full bg-[#f8f9fa] border border-[#a2a9b1] flex items-center justify-center shadow-inner relative overflow-hidden shrink-0">
-              <svg viewBox="0 0 64 64" className="w-8 h-8" aria-hidden="true">
+            <div
+              className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center"
+              aria-hidden="true"
+            >
+              <svg viewBox="0 0 64 64" className="w-full h-full">
+                <defs>
+                  <radialGradient id="wikiGlobeGrad" cx="38%" cy="32%" r="65%">
+                    <stop offset="0%" stopColor="#ffffff" />
+                    <stop offset="65%" stopColor="#e5e9ef" />
+                    <stop offset="100%" stopColor="#c5ccd6" />
+                  </radialGradient>
+                </defs>
                 <circle
                   cx="32"
                   cy="32"
                   r="28"
-                  fill="none"
-                  stroke="#3366cc"
-                  strokeWidth="2"
-                  strokeDasharray="4 2"
+                  fill="url(#wikiGlobeGrad)"
+                  stroke="#a2a9b1"
+                  strokeWidth="1.5"
                 />
-                <path
-                  d="M32 6 L35 24 L53 20 L38 31 L50 46 L32 37 L14 46 L26 31 L11 20 L29 24 Z"
-                  fill="#eab308"
-                  opacity="0.85"
-                  className="h-auto w-auto text-[28px] leading-[32px]"
-                />
+                <ellipse cx="32" cy="32" rx="14" ry="27.5" fill="none" stroke="#8a9199" strokeWidth="1" />
+                <ellipse cx="32" cy="32" rx="27.5" ry="12" fill="none" stroke="#8a9199" strokeWidth="1" />
+                <line x1="6" y1="22" x2="58" y2="22" stroke="#a2a9b1" strokeWidth="0.9" />
+                <line x1="6" y1="42" x2="58" y2="42" stroke="#a2a9b1" strokeWidth="0.9" />
                 <text
                   x="32"
                   y="38"
+                  textAnchor="middle"
                   fontFamily="Amiri, serif"
-                  fontSize="22"
-                  fontWeight="bold"
+                  fontSize="24"
+                  fontWeight="700"
                   fill="#202122"
                   className="wiki-logo-letter"
-                  textAnchor="middle"
                 >
-                  و
+                  {isEn ? 'W' : 'ف'}
                 </text>
               </svg>
             </div>
-            <div className="leading-tight">
-              <div className="font-editorial text-xl sm:text-2xl font-bold text-[#202122] tracking-tight group-hover:text-[#3366cc] transition whitespace-nowrap h-[33.9875px]">
-                {settings.siteName}
-              </div>
-              <div className="text-[11px] text-[#54595d] hidden sm:block whitespace-nowrap">
-                {settings.siteSubtitle}
-              </div>
-            </div>
+            <span className="wiki-title text-lg sm:text-[21px] font-bold text-[#202122] tracking-tight leading-none group-hover:text-[#3366cc] transition whitespace-nowrap">
+              {brand.name}
+            </span>
           </a>
         </div>
 
-        {/* الوسط: شريط البحث على طراز ويكيبيديا */}
-        <div ref={searchContainerRef} className="relative flex-1 max-w-xl">
-          <div className="relative flex items-center">
+        {/* Center: Instant Search Bar on Tablet & Laptop (md+) */}
+        <div ref={desktopSearchRef} className="hidden md:block flex-1 max-w-md lg:max-w-lg relative">
+          <form onSubmit={handleSearchSubmit} className="relative">
             <Search
-              className="w-4 h-4 text-[#54595d] absolute right-3 pointer-events-none"
+              className={`w-4 h-4 text-[#72777d] absolute top-1/2 -translate-y-1/2 pointer-events-none ${
+                isRtl ? 'right-3' : 'left-3'
+              }`}
               aria-hidden="true"
             />
             <input
-              type="text"
+              type="search"
               value={query}
+              onFocus={() => setIsDropdownOpen(true)}
               onChange={(e) => {
                 setQuery(e.target.value);
                 setIsDropdownOpen(true);
               }}
-              onFocus={() => {
-                if (trimmedQuery) setIsDropdownOpen(true);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && searchResults.length > 0) {
-                  onSelectArticle(searchResults[0].id);
-                  setIsDropdownOpen(false);
-                  setQuery('');
-                }
-              }}
-              placeholder="ابحث في ويكي فيلي..."
-              aria-label="ابحث في ويكي فيلي"
-              className="w-full pr-9 pl-9 py-1.5 text-sm bg-white border border-[#a2a9b1] rounded-xs focus:outline-none focus:border-[#3366cc] focus:ring-1 focus:ring-[#3366cc] transition"
-              autoComplete="off"
+              onKeyDown={handleKeyDown}
+              placeholder={searchPlaceholder}
+              aria-label={isEn ? 'Search Wiki Feyli' : 'البحث الفوري في ويكي فيلي'}
+              className={`w-full py-1.5 bg-[#f8f9fa] border border-[#c8ccd1] rounded-xs text-sm text-[#202122] placeholder:text-[#72777d] focus:outline-none focus:bg-white focus:border-[#3366cc] transition ${
+                isRtl ? 'pr-9 pl-8' : 'pl-9 pr-8'
+              }`}
             />
             {query && (
               <button
@@ -189,149 +400,141 @@ export function Header({
                   setQuery('');
                   setIsDropdownOpen(false);
                 }}
-                aria-label="مسح البحث"
-                className="absolute left-2.5 p-1 text-[#54595d] hover:text-[#202122] cursor-pointer"
+                aria-label={isEn ? 'Clear search' : 'مسح نص البحث'}
+                className={`absolute top-1/2 -translate-y-1/2 p-1 text-[#72777d] hover:text-[#202122] cursor-pointer ${
+                  isRtl ? 'left-2' : 'right-2'
+                }`}
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-3.5 h-3.5" aria-hidden="true" />
               </button>
             )}
-          </div>
-
-          {/* قائمة نتائج البحث الفوري */}
-          {isDropdownOpen && trimmedQuery && (
-            <div
-              role="listbox"
-              aria-label="نتائج البحث الفوري"
-              className="absolute right-0 left-0 mt-1 bg-white border border-[#a2a9b1] rounded-xs shadow-lg z-50 max-h-80 overflow-y-auto divide-y divide-[#eaecf0]"
-            >
-              {searchResults.length === 0 ? (
-                <div className="p-3 text-xs text-[#54595d] flex items-center justify-between gap-2">
-                  <span>
-                    لا توجد نتائج مطابقة لعبارة «
-                    <strong className="text-[#202122]">{trimmedQuery}</strong>»
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsDropdownOpen(false);
-                      onOpenNewArticle();
-                    }}
-                    className="text-[#3366cc] font-bold hover:underline whitespace-nowrap cursor-pointer"
-                  >
-                    + أنشئ هذه الصفحة
-                  </button>
-                </div>
-              ) : (
-                searchResults.map((m) => {
-                  const mType = inferArticleType(m);
-                  const extraDetail =
-                    mType === 'place'
-                      ? getPlaceLocationSummary(m)
-                      : mType === 'person'
-                        ? m.birthplace
-                        : m.field;
-                  return (
-                    <a
-                      key={m.id}
-                      href={getArticlePath(m.id)}
-                      role="option"
-                      aria-selected={false}
-                      onClick={(e) => {
-                        if (shouldHandleClientNavigation(e)) {
-                          e.preventDefault();
-                          onSelectArticle(m.id);
-                          setIsDropdownOpen(false);
-                          setQuery('');
-                        }
-                      }}
-                      className="w-full text-right p-2.5 hover:bg-[#eaf3ff] transition flex items-center justify-between gap-3"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <PortraitMedallion
-                          articleId={m.id}
-                          initials={m.initials}
-                          name={m.name}
-                          tone={m.accentTone}
-                          imageUrl={m.imageUrl}
-                          size="sm"
-                        />
-                        <div className="min-w-0">
-                          <div className="font-bold text-sm text-[#3366cc] truncate">{m.name}</div>
-                          <div className="text-xs text-[#54595d] line-clamp-1">
-                            {m.subtitle}
-                            {extraDetail ? ` — ${extraDetail}` : ''}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="text-[11px] bg-[#f8f9fa] border border-[#eaecf0] px-2 py-0.5 rounded shrink-0 text-[#54595d]">
-                        {m.portal}
-                      </span>
-                    </a>
-                  );
-                })
-              )}
-            </div>
-          )}
+          </form>
+          {renderSearchDropdown()}
         </div>
 
-        {/* اليسار: مفتاح تبديل الوضع الليلي + زر إضافة مقال جديد */}
-        <div className="flex items-center gap-2.5 shrink-0 text-xs">
+        {/* End: Clean compact actions */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Mobile Search Toggle (< md) */}
           <button
             type="button"
-            role="switch"
-            aria-checked={isDarkMode}
+            onClick={() => setIsMobileSearchOpen((v) => !v)}
+            aria-expanded={isMobileSearchOpen}
+            aria-label={isEn ? 'Toggle search' : 'فتح البحث'}
+            className={`md:hidden inline-flex items-center justify-center w-10 h-10 rounded transition cursor-pointer ${
+              isMobileSearchOpen
+                ? 'bg-[#eaf3ff] text-[#3366cc]'
+                : 'text-[#202122] hover:bg-[#f8f9fa]'
+            }`}
+          >
+            {isMobileSearchOpen ? (
+              <X className="w-5 h-5" aria-hidden="true" />
+            ) : (
+              <Search className="w-5 h-5" aria-hidden="true" />
+            )}
+          </button>
+
+          {/* Language Switch */}
+          <button
+            type="button"
+            onClick={toggleLang}
+            title={isEn ? 'Switch to Arabic' : 'التبديل إلى اللغة الإنجليزية'}
+            aria-label={isEn ? 'Switch to Arabic' : 'التبديل إلى اللغة الإنجليزية'}
+            className="inline-flex items-center justify-center gap-1 h-9 px-2.5 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Globe className="w-3.5 h-3.5 text-[#3366cc] shrink-0" aria-hidden="true" />
+            <span>{isEn ? 'عربي' : 'EN'}</span>
+          </button>
+
+          {/* Dark Mode Toggle (Clean Icon Button) */}
+          <button
+            type="button"
             onClick={onToggleDarkMode}
+            aria-pressed={isDarkMode}
             aria-label={
               isDarkMode
-                ? 'إيقاف وضع القراءة الليلي والعودة للوضع النهاري'
-                : 'تفعيل وضع القراءة الليلي'
+                ? isEn
+                  ? 'Switch to light mode'
+                  : 'الوضع النهاري'
+                : isEn
+                  ? 'Switch to night mode'
+                  : 'الوضع الليلي'
             }
             title={
               isDarkMode
-                ? 'وضع القراءة الليلي مفعّل — انقر للعودة للوضع النهاري'
-                : 'تفعيل وضع القراءة الليلي (Dark Mode)'
+                ? isEn
+                  ? 'Switch to light mode'
+                  : 'الوضع النهاري'
+                : isEn
+                  ? 'Switch to night mode'
+                  : 'الوضع الليلي'
             }
-            className="inline-flex items-center gap-2 px-2 py-1 rounded-xs border border-[#a2a9b1] bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] transition cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center w-9 h-9 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs transition cursor-pointer shrink-0"
           >
-            <span
-              className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors duration-200 ${
-                isDarkMode ? 'bg-[#3366cc]' : 'bg-[#c8ccd1]'
-              }`}
-              aria-hidden="true"
-            >
-              <span
-                className={`night-toggle-thumb inline-flex h-4 w-4 items-center justify-center rounded-full bg-white shadow-xs transition-transform duration-200 ${
-                  isDarkMode ? '-translate-x-4.5' : '-translate-x-0.5'
-                }`}
-              >
-                {isDarkMode ? (
-                  <Moon className="w-2.5 h-2.5 text-[#3366cc]" />
-                ) : (
-                  <Sun className="w-2.5 h-2.5 text-[#ac6600]" />
-                )}
-              </span>
-            </span>
-            <span className="hidden md:inline font-semibold whitespace-nowrap">
-              {isDarkMode ? 'الوضع الليلي' : 'وضع القراءة الليلي'}
-            </span>
+            {isDarkMode ? (
+              <Sun className="w-4 h-4 text-[#f0b443]" aria-hidden="true" />
+            ) : (
+              <Moon className="w-4 h-4 text-[#54595d]" aria-hidden="true" />
+            )}
           </button>
 
+          {/* Primary Contribute CTA (Tablet & Desktop) */}
           <button
             type="button"
-            onClick={onOpenNewArticle}
-            className="px-3 py-1.5 text-[#3366cc] hover:bg-[#eaf3ff] border border-[#a2a9b1] rounded-xs font-semibold transition inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            title="إضافة مقال جديد في ويكي فيلي"
+            onClick={() => onOpenNewArticle()}
+            className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs font-bold rounded-xs transition cursor-pointer whitespace-nowrap shrink-0"
           >
-            <FilePlus2 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span className="hidden sm:inline">إضافة مقال جديد</span>
+            <FilePlus2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{isEn ? 'New Article' : 'مقالة جديدة'}</span>
           </button>
         </div>
       </div>
 
-      {/* شريط إعلان عام اختياري */}
-      {settings.announcementBanner.trim() && (
-        <div className="bg-[#eaf3ff] border-t border-[#a2a9b1]/60 px-4 py-1.5 text-xs text-[#202122] text-center">
-          {settings.announcementBanner}
+      {/* Expandable Mobile Search Drawer (< md) */}
+      {isMobileSearchOpen && (
+        <div
+          ref={mobileSearchRef}
+          className="md:hidden px-3 pb-3 pt-1 border-t border-[#eaecf0] bg-white relative"
+        >
+          <form onSubmit={handleSearchSubmit} className="relative">
+            <Search
+              className={`w-4 h-4 text-[#72777d] absolute top-1/2 -translate-y-1/2 pointer-events-none ${
+                isRtl ? 'right-3' : 'left-3'
+              }`}
+              aria-hidden="true"
+            />
+            <input
+              ref={mobileInputRef}
+              type="search"
+              value={query}
+              onFocus={() => setIsDropdownOpen(true)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setIsDropdownOpen(true);
+              }}
+              onKeyDown={handleKeyDown}
+              placeholder={searchPlaceholder}
+              aria-label={isEn ? 'Search Wiki Feyli' : 'البحث في ويكي فيلي'}
+              className={`w-full py-2.5 bg-[#f8f9fa] border border-[#a2a9b1] rounded-xs text-sm text-[#202122] placeholder:text-[#72777d] focus:outline-none focus:bg-white focus:border-[#3366cc] ${
+                isRtl ? 'pr-10 pl-9' : 'pl-10 pr-9'
+              }`}
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setIsDropdownOpen(false);
+                }}
+                aria-label={isEn ? 'Clear search' : 'مسح البحث'}
+                className={`absolute top-1/2 -translate-y-1/2 p-1.5 text-[#72777d] cursor-pointer ${
+                  isRtl ? 'left-2' : 'right-2'
+                }`}
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            )}
+          </form>
+          <div className="relative">{renderSearchDropdown()}</div>
         </div>
       )}
     </header>

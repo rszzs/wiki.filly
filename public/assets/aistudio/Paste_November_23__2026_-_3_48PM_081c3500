@@ -1,0 +1,1959 @@
+إليك التصميم والكود الكامل لمشروع ويكي فيلي (WikiFili) بصيغة React + TypeScript + Tailwind CSS الجاهز للتشغيل المباشر في Google AI Studio أو عبر Vite.
+
+يعتمد المشروع على بنية هرمية متكاملة: الأبواب الرئيسية (7 أبواب) ← التصنيفات الفرعية داخل كل باب ← المقالات والمدخلات، مع إضافة الميزات المكملة الأساسية لأي موسوعة حديثة:
+
+شريط مسار التنقل (Breadcrumb): يوضح موقع القارئ (الرئيسية / الباب / التصنيف / المقالة).
+
+بوابات تفاعلية متخصصة: واجهة زمنية لباب الخط الزمني، وواجهة بحث وتصفية لباب القاموس والأمثال الشعبية.
+
+نظام التحرير والمراجعات: تعديل المقالات، إدارة حقول صندوق المعلومات (Infobox)، حفظ سجل التعديلات التاريخي، وصفحات النقاش.
+
+الاستيراد والتصدير المباشر (JSON Import/Export): إمكانية رفع ملفات JSON الجاهزة من الواجهة مباشرة أو تصدير الموسوعة كاملة بضغطة زر.
+
+1. هيكل مجلدات المشروع ونظام الأبواب
+Plaintext
+src/
+├── types/
+│   └── wiki.ts                 # تعريف الأنواع (الأبواب، التصنيفات، المقالات، المراجعات)
+├── config/
+│   └── portals.ts              # تعريف الأبواب السبعة والتصنيفات المتداخلة داخل كل باب
+├── data/
+│   └── seedData.ts             # بيانات تأسيسية تغطي جميع الأبواب والتصنيفات
+├── services/
+│   └── wikiStore.ts            # محرك البيانات، البحث، تحليل الروابط [[...]]، والاستيراد/التصدير
+├── components/
+│   ├── ArticleView.tsx         # صفحة المقالة الثلاثية (الفهرس + المتن + Infobox + التحرير + السجل)
+│   └── SpecialPortals.tsx      # واجهتا باب الخط الزمني وباب القاموس والأمثال
+└── App.tsx                     # التطبيق الرئيسي (الرئيسية، تصفح الأبواب والتصنيفات، البحث، الوضع الليلي)
+خريطة الأبواب والتصنيفات المتداخلة
+الباب الرئيسي (Portal)	التصنيفات الداخلية (Nested Categories)
+1. المقالات والدراسات	التاريخ العام • الثقافة والفنون • التراث الشعبي • الاقتصاد والتجارة
+2. الشخصيات والأعلام	رواد ومفكرون • شخصيات تاريخية • شعراء وأدباء • فنانون ورياضيون
+3. المدن والمعالم والأسواق	مدن تاريخية • أسواق تراثية • معالم أثرية • الجغرافيا والحدود
+4. العشائر والأنساب	العشائر الكبرى • التوزيع الجغرافي • البنية الاجتماعية
+5. الوثائق والقرارات	وثائق رسمية • قرارات وقوانين • معاهدات ومراسلات
+6. الخط الزمني	الحقبة القديمة والوسيطة • القرن العشرون • العصر الحديث
+7. القاموس والأمثال	المفردات اللغوية • الأمثال والحكم • المصطلحات التراثية
+2. ملف الأنواع وإعدادات الأبواب والتصنيفات
+ملف src/types/wiki.ts
+TypeScript
+export type PortalId =
+  | 'articles'
+  | 'personalities'
+  | 'cities'
+  | 'tribes'
+  | 'documents'
+  | 'timeline'
+  | 'dictionary';
+
+export interface CategoryConfig {
+  id: string;
+  name: string;
+  description: string;
+}
+
+export interface PortalConfig {
+  id: PortalId;
+  title: string;
+  shortTitle: string;
+  description: string;
+  icon: string;
+  accentColor: string;
+  isSpecialView?: boolean;
+  categories: CategoryConfig[];
+}
+
+export interface WikiRevision {
+  id: string;
+  timestamp: string;
+  author: string;
+  summary: string;
+  content_md: string;
+  infobox: Record<string, string>;
+  byteSize: number;
+  byteDiff: number;
+}
+
+export interface TalkComment {
+  id: string;
+  author: string;
+  timestamp: string;
+  body: string;
+}
+
+export interface WikiArticle {
+  id: string;
+  slug: string;
+  title: string;
+  portalId: PortalId;
+  categoryId: string;
+  tags: string[];
+  infobox: Record<string, string>;
+  content_md: string;
+  revisions: WikiRevision[];
+  comments: TalkComment[];
+  updatedAt: string;
+}
+
+export interface TimelineEvent {
+  id: string;
+  year: string;
+  sortOrder: number;
+  categoryId: string;
+  title: string;
+  description: string;
+  relatedArticleTitle?: string;
+}
+
+export interface DictionaryWord {
+  id: string;
+  term: string;
+  pronunciation?: string;
+  meaning: string;
+  categoryId: string;
+  example?: string;
+}
+
+export interface DictionaryProverb {
+  id: string;
+  proverb: string;
+  meaning: string;
+  categoryId: string;
+  context?: string;
+}
+ملف src/config/portals.ts
+TypeScript
+import { PortalConfig, PortalId } from '../types/wiki';
+
+export const PORTALS_CONFIG: PortalConfig[] = [
+  {
+    id: 'articles',
+    title: 'باب المقالات والدراسات',
+    shortTitle: 'المقالات',
+    description: 'دراسات موسوعية شاملة في التاريخ والثقافة والتراث والهوية.',
+    icon: '📚',
+    accentColor: 'blue',
+    categories: [
+      { id: 'general-history', name: 'التاريخ العام', description: 'أحداث وحقب تاريخية موثقة' },
+      { id: 'culture-arts', name: 'الثقافة والفنون', description: 'الموسيقى، المسرح، والأدب' },
+      { id: 'folklore', name: 'التراث الشعبي', description: 'العادات، التقاليد، والأزياء' },
+      { id: 'economy', name: 'الاقتصاد والتجارة', description: 'الحرف، التجارة، والنشاط الاقتصادي' },
+    ],
+  },
+  {
+    id: 'personalities',
+    title: 'باب الشخصيات والأعلام',
+    shortTitle: 'الشخصيات',
+    description: 'سير ذاتية موثقة للرواد والمفكرين والأدباء والشخصيات المؤثرة.',
+    icon: '👤',
+    accentColor: 'emerald',
+    categories: [
+      { id: 'pioneers', name: 'رواد ومفكرون', description: 'شخصيات رائدة في الفكر والتعليم والعمل العام' },
+      { id: 'historical-figures', name: 'شخصيات تاريخية', description: 'رموز وشخصيات لعبت أدواراً مفصلية' },
+      { id: 'poets-writers', name: 'شعراء وأدباء', description: 'أعلام الشعر والأدب والصحافة' },
+      { id: 'artists-athletes', name: 'فنانون ورياضيون', description: 'مبدعون في الفن والموسيقى والرياضة' },
+    ],
+  },
+  {
+    id: 'cities',
+    title: 'باب المدن والمعالم والأسواق',
+    shortTitle: 'المدن والمعالم',
+    description: 'توثيق جغرافي وتاريخي للمدن والقصبات والأسواق التراثية.',
+    icon: '🏛️',
+    accentColor: 'amber',
+    categories: [
+      { id: 'historic-cities', name: 'مدن تاريخية', description: 'المدن والبلدات ذات العمق التاريخي' },
+      { id: 'heritage-markets', name: 'أسواق تراثية', description: 'الأسواق والخانات التاريخية الشهيرة' },
+      { id: 'landmarks', name: 'معالم أثرية', description: 'المواقع التراثية والمعمارية' },
+      { id: 'geography', name: 'الجغرافيا والحدود', description: 'التضاريس والمناطق الجغرافية' },
+    ],
+  },
+  {
+    id: 'tribes',
+    title: 'باب العشائر والأنساب',
+    shortTitle: 'العشائر',
+    description: 'دراسة البنية الاجتماعية والعشائرية والامتداد الجغرافي.',
+    icon: '🏕️',
+    accentColor: 'purple',
+    categories: [
+      { id: 'major-tribes', name: 'العشائر الكبرى', description: 'التكوينات العشائرية الرئيسية وفروعها' },
+      { id: 'geo-distribution', name: 'التوزيع الجغرافي', description: 'مناطق الاستقرار والانتشار' },
+      { id: 'social-structure', name: 'البنية الاجتماعية', description: 'الأعراف والتكافل الاجتماعي' },
+    ],
+  },
+  {
+    id: 'documents',
+    title: 'باب الوثائق والقرارات',
+    shortTitle: 'الوثائق',
+    description: 'أرشيف القرارات الرسمية والوثائق القانونية والتاريخية.',
+    icon: '📜',
+    accentColor: 'rose',
+    categories: [
+      { id: 'official-docs', name: 'وثائق رسمية', description: 'سجلات ومستندات أرشيفية' },
+      { id: 'decrees-laws', name: 'قرارات وقوانين', description: 'تشريعات وقرارات ذات أثر تاريخي' },
+      { id: 'treaties', name: 'معاهدات ومراسلات', description: 'اتفاقيات ومخاطبات تاريخية' },
+    ],
+  },
+  {
+    id: 'timeline',
+    title: 'باب الخط الزمني',
+    shortTitle: 'الخط الزمني',
+    description: 'تسلسل زمني تفاعلي لأبرز المحطات والأحداث عبر العصور.',
+    icon: '⏳',
+    accentColor: 'cyan',
+    isSpecialView: true,
+    categories: [
+      { id: 'ancient-medieval', name: 'الحقبة القديمة والوسيطة', description: 'الأحداث التاريخية المبكرة' },
+      { id: 'twentieth-century', name: 'القرن العشرون', description: 'محطات القرن العشرين المفصلية' },
+      { id: 'modern-era', name: 'العصر الحديث', description: 'الأحداث المعاصرة والتطورات الحديثة' },
+    ],
+  },
+  {
+    id: 'dictionary',
+    title: 'باب القاموس والأمثال',
+    shortTitle: 'القاموس والأمثال',
+    description: 'معجم المفردات اللغوية والأمثال الشعبية ومعانيها وسياقاتها.',
+    icon: '📖',
+    accentColor: 'indigo',
+    isSpecialView: true,
+    categories: [
+      { id: 'vocabulary', name: 'المفردات اللغوية', description: 'كلمات ومفردات مع النطق والمعنى' },
+      { id: 'proverbs', name: 'الأمثال والحكم', description: 'أمثال شعبية مأثورة وشرحها' },
+      { id: 'heritage-terms', name: 'المصطلحات التراثية', description: 'مصطلحات خاصة بالحرف والحياة اليومية' },
+    ],
+  },
+];
+
+export function getPortalById(id: PortalId): PortalConfig {
+  return PORTALS_CONFIG.find((p) => p.id === id) || PORTALS_CONFIG[0];
+}
+
+export function getCategoryName(portalId: PortalId, categoryId: string): string {
+  const portal = getPortalById(portalId);
+  const cat = portal.categories.find((c) => c.id === categoryId);
+  return cat ? cat.name : 'تصنيف عام';
+}
+3. البيانات التأسيسية ومحرك الموسوعة
+ملف src/data/seedData.ts
+TypeScript
+import { WikiArticle, TimelineEvent, DictionaryWord, DictionaryProverb } from '../types/wiki';
+
+export const SEED_ARTICLES: WikiArticle[] = [
+  {
+    id: 'art-1',
+    slug: 'مندلي',
+    title: 'مندلي',
+    portalId: 'cities',
+    categoryId: 'historic-cities',
+    tags: ['مدن', 'ديالى', 'تاريخ'],
+    infobox: {
+      'الدولة': 'العراق',
+      'المحافظة': 'محافظة ديالى',
+      'التسمية التاريخية': 'بندنيجين',
+      'الاقتصاد التقليدي': 'الزراعة وبساتين النخيل والحمضيات',
+    },
+    content_md: `تُعد مدينة **مندلي** من أعرق المدن التاريخية الحدودية في شرق العراق، وتقع ضمن محافظة ديالى على السفوح الغربية لسلسلة جبال زاكروس.\n\n## التسمية والجذور التاريخية\nعُرفت المدينة في المصادر التاريخية والبلدانية القديمة باسم **بندنيجين**، وكانت مركزاً حضارياً وزراعياً مهماً يربط طرق القوافل التجارية بين [[بغداد]] والمناطق الشرقية.\n\n## الأهمية الثقافية والاقتصادية\nاشتهرت مندلي ببساتين النخيل الكثيفة وإنتاج التمور النادرة، فضلاً عن كونها حاضرة ثقافية خرجت منها شخصيات بارزة في الأدب والفن والتجارة، وارتبط سكانها بعلاقات وثيقة مع [[سوق الشورجة]] في العاصمة.\n\n## المراجع والمصادر\n* معجم البلدان — ياقوت الحموي.\n* موسوعة المدن العراقية التاريخية.`,
+    revisions: [
+      {
+        id: 'rev-101',
+        timestamp: '2026-11-23 10:00',
+        author: 'أرشيف ويكي فيلي',
+        summary: 'إنشاء المقالة التأسيسية لمدينة مندلي',
+        content_md: '',
+        infobox: {},
+        byteSize: 640,
+        byteDiff: 640,
+      },
+    ],
+    comments: [
+      {
+        id: 'c-1',
+        author: 'باحث تاريخي',
+        timestamp: '2026-11-23 12:30',
+        body: 'يُفضل إضافة قسم خاص بأشهر أنواع التمور التي اشتهرت بها بساتين مندلي.',
+      },
+    ],
+    updatedAt: '2026-11-23',
+  },
+  {
+    id: 'art-2',
+    slug: 'خانقين',
+    title: 'خانقين',
+    portalId: 'cities',
+    categoryId: 'historic-cities',
+    tags: ['مدن', 'نهر الوند', 'تراث'],
+    infobox: {
+      'الدولة': 'العراق',
+      'النهر': 'نهر الوند',
+      'أبرز المعالم': 'جسر الوند الحجري، مصفى الوند',
+      'الموقع': 'شمال شرق محافظة ديالى',
+    },
+    content_md: `**خانقين** مدينة عراقية تاريخية عريقة يخترقها **نهر الوند** ليقسمها إلى ضفتين، وتتميز بتنوعها الثقافي واللغوي الغني.\n\n## المعالم التاريخية\nيُعد **جسر الوند** الحجري من أبرز شواهدها المعمارية، كما شهدت المدينة تأسيس أولى منشآت استخراج وتكرير النفط في المنطقة مطلع القرن العشرين.\n\n## الحياة الثقافية\nتتميز خانقين بحراكها الموسيقي والأدبي، وترتبط تاريخياً واجتماعياً بمدن [[مندلي]] و[[بدرة]].`,
+    revisions: [
+      {
+        id: 'rev-102',
+        timestamp: '2026-11-23 10:15',
+        author: 'أرشيف ويكي فيلي',
+        summary: 'إنشاء مقالة خانقين',
+        content_md: '',
+        infobox: {},
+        byteSize: 480,
+        byteDiff: 480,
+      },
+    ],
+    comments: [],
+    updatedAt: '2026-11-23',
+  },
+  {
+    id: 'art-3',
+    slug: 'سوق-الشورجة',
+    title: 'سوق الشورجة',
+    portalId: 'cities',
+    categoryId: 'heritage-markets',
+    tags: ['أسواق', 'بغداد', 'تجارة'],
+    infobox: {
+      'الموقع': 'وسط بغداد - الرصافة',
+      'التاريخ': 'العصر العباسي المتأخر',
+      'النشاط': 'التجارة العامة، التوابل، والمنسوجات',
+    },
+    content_md: `**سوق الشورجة** هو أقدم وأكبر الأسواق التجارية المركزية في [[بغداد]]، ويشكل العصب الاقتصادي لتجارة الجملة في العراق.\n\n## الدور التجاري والاجتماعي\nأسهم التجار القادمون من [[مندلي]] و[[بدرة]] و[[خانقين]] في تطوير الحركة التجارية داخل خانات الشورجة منذ القرن التاسع عشر، وأسسوا بيوتات تجارية عريقة امتدت شبكاتها إقليمياً.`,
+    revisions: [
+      {
+        id: 'rev-103',
+        timestamp: '2026-11-23 10:30',
+        author: 'أرشيف ويكي فيلي',
+        summary: 'إنشاء مقالة سوق الشورجة',
+        content_md: '',
+        infobox: {},
+        byteSize: 410,
+        byteDiff: 410,
+      },
+    ],
+    comments: [],
+    updatedAt: '2026-11-23',
+  },
+  {
+    id: 'art-4',
+    slug: 'الحركة-التجارية-في-بغداد',
+    title: 'الحركة التجارية في بغداد',
+    portalId: 'articles',
+    categoryId: 'economy',
+    tags: ['اقتصاد', 'تاريخ', 'خانات'],
+    infobox: {
+      'النطاق الجغرافي': 'بغداد والمدن الشرقية',
+      'الفترة': 'القرن التاسع عشر والعشرون',
+    },
+    content_md: `شهدت **الحركة التجارية في بغداد** ازدهاراً ملحوظاً بفضل موقعها كحلقة وصل بين طرق التجارة البرية والنهرية.\n\n## الخانات والأسواق\nتركز النشاط التجاري في [[سوق الشورجة]] وشارع الرشيد، حيث نشطت تجارة الحبوب والتمور والمنسوجات القادمة من [[مندلي]] وخانقين.`,
+    revisions: [
+      {
+        id: 'rev-104',
+        timestamp: '2026-11-23 11:00',
+        author: 'أرشيف ويكي فيلي',
+        summary: 'إضافة دراسة حول الحركة التجارية',
+        content_md: '',
+        infobox: {},
+        byteSize: 350,
+        byteDiff: 350,
+      },
+    ],
+    comments: [],
+    updatedAt: '2026-11-23',
+  },
+];
+
+export const SEED_TIMELINE: TimelineEvent[] = [
+  {
+    id: 'tl-1',
+    year: '762 م',
+    sortOrder: 762,
+    categoryId: 'ancient-medieval',
+    title: 'تأسيس مدينة بغداد وازدهار طرق التجارة الشرقية',
+    description: 'تحول بغداد إلى مركز اقتصادي وعلمي يربط المدن الحدودية الشرقية مثل بندنيجين (مندلي) بقلب الخلافة.',
+    relatedArticleTitle: 'مندلي',
+  },
+  {
+    id: 'tl-2',
+    year: '1927 م',
+    sortOrder: 1927,
+    categoryId: 'twentieth-century',
+    title: 'تشغيل مصفى الوند في خانقين',
+    description: 'دخول منشآت تكرير النفط الخدمة في مدينة خانقين مما أحدث تحولاً اقتصادياً واجتماعياً في المنطقة.',
+    relatedArticleTitle: 'خانقين',
+  },
+  {
+    id: 'tl-3',
+    year: '2010 م',
+    sortOrder: 2010,
+    categoryId: 'modern-era',
+    title: 'صدور قرارات رد الاعتبار واستعادة الحقوق المدنية',
+    description: 'صدور أحكام وقرارات رسمية تقر بالحقوق التاريخية والمدنية وتلغي القرارات الجائرة السابقة.',
+  },
+];
+
+export const SEED_WORDS: DictionaryWord[] = [
+  {
+    id: 'w-1',
+    term: 'ئاو (Aw)',
+    pronunciation: 'آو',
+    meaning: 'الماء',
+    categoryId: 'vocabulary',
+    example: 'ئاو سەردە — الماء بارد.',
+  },
+  {
+    id: 'w-2',
+    term: 'نان (Nan)',
+    pronunciation: 'نان',
+    meaning: 'الخبز',
+    categoryId: 'vocabulary',
+    example: 'نان گەرم — خبز حار.',
+  },
+  {
+    id: 'w-3',
+    term: 'دیوەخان (Diwexan)',
+    pronunciation: 'ديوه خان',
+    meaning: 'المضيف أو مجلس استقبال الضيوف وحل النزاعات',
+    categoryId: 'heritage-terms',
+    example: 'يجتمع وجهاء العشيرة في الديوه خان للتشاور.',
+  },
+];
+
+export const SEED_PROVERBS: DictionaryProverb[] = [
+  {
+    id: 'p-1',
+    proverb: 'دار وە بێ دارا نەبێ',
+    meaning: 'لا تخلو الدار من راعٍ أو سند يوجهها',
+    categoryId: 'proverbs',
+    context: 'يُضرب في أهمية القيادة والحكمة داخل الأسرة والمجتمع.',
+  },
+  {
+    id: 'p-2',
+    proverb: 'قسەی حەق تاڵە',
+    meaning: 'كلمة الحق مُرّة',
+    categoryId: 'proverbs',
+    context: 'يُقال عند الصراحة وقول الصدق مهما كانت صعوبته.',
+  },
+];
+ملف src/services/wikiStore.ts
+TypeScript
+import {
+  WikiArticle,
+  WikiRevision,
+  PortalId,
+  TimelineEvent,
+  DictionaryWord,
+  DictionaryProverb,
+} from '../types/wiki';
+import {
+  SEED_ARTICLES,
+  SEED_TIMELINE,
+  SEED_WORDS,
+  SEED_PROVERBS,
+} from '../data/seedData';
+
+const STORAGE_KEY = 'wikifili_complete_v1';
+
+export function createSlug(text: string): string {
+  return text
+    .toString()
+    .trim()
+    .replace(/\s+/g, '-')
+    .replace(/[^\u0600-\u06FFa-zA-Z0-9\-_]/g, '')
+    .replace(/\-\-+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+function getByteSize(text: string): number {
+  return new TextEncoder().encode(text || '').length;
+}
+
+interface PersistedState {
+  articles: WikiArticle[];
+  timeline: TimelineEvent[];
+  words: DictionaryWord[];
+  proverbs: DictionaryProverb[];
+}
+
+class WikiStoreService {
+  private state: PersistedState;
+
+  constructor() {
+    this.state = this.loadState();
+  }
+
+  private loadState(): PersistedState {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        return JSON.parse(raw);
+      }
+    } catch (e) {
+      console.warn('تعذر قراءة التخزين المحلي، سيتم استخدام البيانات الافتراضية.', e);
+    }
+    return {
+      articles: SEED_ARTICLES,
+      timeline: SEED_TIMELINE,
+      words: SEED_WORDS,
+      proverbs: SEED_PROVERBS,
+    };
+  }
+
+  private saveState(): void {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.state));
+    } catch (e) {
+      console.error('فشل حفظ البيانات محلياً:', e);
+    }
+  }
+
+  // --- قراءة البيانات ---
+
+  public getArticles(): WikiArticle[] {
+    return this.state.articles;
+  }
+
+  public getArticlesByPortal(portalId: PortalId, categoryId?: string): WikiArticle[] {
+    return this.state.articles.filter((art) => {
+      const matchPortal = art.portalId === portalId;
+      const matchCat = !categoryId || categoryId === 'all' || art.categoryId === categoryId;
+      return matchPortal && matchCat;
+    });
+  }
+
+  public getArticleBySlugOrTitle(slugOrTitle: string): WikiArticle | undefined {
+    const clean = decodeURIComponent(slugOrTitle).trim();
+    const targetSlug = createSlug(clean);
+    return this.state.articles.find(
+      (a) => a.slug === clean || a.slug === targetSlug || a.title === clean
+    );
+  }
+
+  public checkLinkExists(title: string): boolean {
+    return Boolean(this.getArticleBySlugOrTitle(title));
+  }
+
+  public getTimeline(): TimelineEvent[] {
+    return [...this.state.timeline].sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  public getDictionary() {
+    return {
+      words: this.state.words,
+      proverbs: this.state.proverbs,
+    };
+  }
+
+  public searchAll(query: string) {
+    const q = query.trim().toLowerCase();
+    if (!q) return { articles: [], words: [], proverbs: [] };
+
+    return {
+      articles: this.state.articles.filter(
+        (a) =>
+          a.title.toLowerCase().includes(q) ||
+          a.content_md.toLowerCase().includes(q) ||
+          a.tags.some((t) => t.toLowerCase().includes(q)) ||
+          Object.values(a.infobox).some((v) => v.toLowerCase().includes(q))
+      ),
+      words: this.state.words.filter(
+        (w) => w.term.toLowerCase().includes(q) || w.meaning.toLowerCase().includes(q)
+      ),
+      proverbs: this.state.proverbs.filter(
+        (p) => p.proverb.toLowerCase().includes(q) || p.meaning.toLowerCase().includes(q)
+      ),
+    };
+  }
+
+  // --- التحرير وسجل المراجعات والنقاش ---
+
+  public saveArticle(params: {
+    title: string;
+    portalId: PortalId;
+    categoryId: string;
+    tags: string[];
+    infobox: Record<string, string>;
+    content_md: string;
+    editSummary: string;
+    author?: string;
+  }): WikiArticle {
+    const slug = createSlug(params.title);
+    const existingIndex = this.state.articles.findIndex(
+      (a) => a.slug === slug || a.title === params.title.trim()
+    );
+    const existing = existingIndex >= 0 ? this.state.articles[existingIndex] : undefined;
+
+    const newSize = getByteSize(params.content_md);
+    const oldSize = existing ? getByteSize(existing.content_md) : 0;
+    const now = new Date().toLocaleString('ar-IQ');
+
+    const revision: WikiRevision = {
+      id: `rev-${Date.now()}`,
+      timestamp: now,
+      author: params.author || 'محرر مساهم',
+      summary: params.editSummary.trim() || 'تحديث المحتوى',
+      content_md: params.content_md,
+      infobox: { ...params.infobox },
+      byteSize: newSize,
+      byteDiff: newSize - oldSize,
+    };
+
+    const updated: WikiArticle = {
+      id: existing ? existing.id : `art-${Date.now()}`,
+      slug,
+      title: params.title.trim(),
+      portalId: params.portalId,
+      categoryId: params.categoryId,
+      tags: params.tags,
+      infobox: { ...params.infobox },
+      content_md: params.content_md,
+      revisions: existing ? [revision, ...existing.revisions] : [revision],
+      comments: existing ? existing.comments : [],
+      updatedAt: now,
+    };
+
+    if (existingIndex >= 0) {
+      this.state.articles[existingIndex] = updated;
+    } else {
+      this.state.articles.unshift(updated);
+    }
+
+    this.saveState();
+    return updated;
+  }
+
+  public revertRevision(slug: string, revisionId: string): WikiArticle | undefined {
+    const article = this.getArticleBySlugOrTitle(slug);
+    if (!article) return undefined;
+
+    const target = article.revisions.find((r) => r.id === revisionId);
+    if (!target || !target.content_md) return undefined;
+
+    return this.saveArticle({
+      title: article.title,
+      portalId: article.portalId,
+      categoryId: article.categoryId,
+      tags: article.tags,
+      infobox: target.infobox,
+      content_md: target.content_md,
+      editSummary: `استرجاع النسخة المؤرخة في ${target.timestamp}`,
+    });
+  }
+
+  public addTalkComment(slug: string, author: string, body: string): WikiArticle | undefined {
+    const article = this.getArticleBySlugOrTitle(slug);
+    if (!article || !body.trim()) return undefined;
+
+    article.comments.push({
+      id: `cmt-${Date.now()}`,
+      author: author.trim() || 'زائر',
+      timestamp: new Date().toLocaleString('ar-IQ'),
+      body: body.trim(),
+    });
+
+    this.saveState();
+    return article;
+  }
+
+  // --- الاستيراد والتصدير بصيغة JSON ---
+
+  public exportJson(): string {
+    return JSON.stringify(
+      {
+        project: 'WikiFili - ويكي فيلي',
+        exportedAt: new Date().toISOString(),
+        ...this.state,
+      },
+      null,
+      2
+    );
+  }
+
+  public importJson(jsonText: string): { importedArticles: number; importedWords: number } {
+    const parsed = JSON.parse(jsonText);
+    let importedArticles = 0;
+    let importedWords = 0;
+
+    // دعم استيراد مصفوفة مقالات مباشرة أو حزمة كاملة
+    const incomingArticles = Array.isArray(parsed)
+      ? parsed
+      : Array.isArray(parsed.articles)
+      ? parsed.articles
+      : [];
+
+    for (const item of incomingArticles) {
+      const title = (item.title || item.name || '').trim();
+      const content = (item.content_md || item.content || item.summary || '').trim();
+      if (!title || !content) continue;
+
+      this.saveArticle({
+        title,
+        portalId: item.portalId || 'articles',
+        categoryId: item.categoryId || 'general-history',
+        tags: Array.isArray(item.tags) ? item.tags : [],
+        infobox: typeof item.infobox === 'object' && item.infobox ? item.infobox : {},
+        content_md: content,
+        editSummary: 'استيراد من ملف JSON',
+        author: 'نظام الاستيراد',
+      });
+      importedArticles++;
+    }
+
+    if (Array.isArray(parsed.timeline)) {
+      this.state.timeline = [...this.state.timeline, ...parsed.timeline];
+    }
+
+    if (Array.isArray(parsed.words)) {
+      this.state.words = [...this.state.words, ...parsed.words];
+      importedWords += parsed.words.length;
+    }
+
+    if (Array.isArray(parsed.proverbs)) {
+      this.state.proverbs = [...this.state.proverbs, ...parsed.proverbs];
+    }
+
+    this.saveState();
+    return { importedArticles, importedWords };
+  }
+
+  public resetToDefault(): void {
+    localStorage.removeItem(STORAGE_KEY);
+    this.state = {
+      articles: SEED_ARTICLES,
+      timeline: SEED_TIMELINE,
+      words: SEED_WORDS,
+      proverbs: SEED_PROVERBS,
+    };
+  }
+}
+
+export const wikiStore = new WikiStoreService();
+4. مكونات الواجهة التفاعلية
+ملف src/components/SpecialPortals.tsx (واجهة الخط الزمني والقاموس والأمثال)
+TypeScript
+import React, { useState } from 'react';
+import { getPortalById } from '../config/portals';
+import { wikiStore } from '../services/wikiStore';
+
+interface SpecialPortalProps {
+  portalId: 'timeline' | 'dictionary';
+  selectedCategory: string;
+  onSelectCategory: (catId: string) => void;
+  onOpenArticle: (title: string) => void;
+}
+
+export const SpecialPortalsView: React.FC<SpecialPortalProps> = ({
+  portalId,
+  selectedCategory,
+  onSelectCategory,
+  onOpenArticle,
+}) => {
+  const portal = getPortalById(portalId);
+  const [filterText, setFilterText] = useState('');
+
+  if (portalId === 'timeline') {
+    const events = wikiStore.getTimeline().filter((ev) => {
+      const matchCat = selectedCategory === 'all' || ev.categoryId === selectedCategory;
+      const matchText =
+        !filterText.trim() ||
+        ev.title.includes(filterText) ||
+        ev.description.includes(filterText) ||
+        ev.year.includes(filterText);
+      return matchCat && matchText;
+    });
+
+    return (
+      <div className="space-y-6">
+        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-6">
+          <h1 className="text-2xl font-bold mb-2">{portal.icon} {portal.title}</h1>
+          <p className="text-gray-600 dark:text-gray-400 text-sm mb-4">{portal.description}</p>
+
+          {/* شريط التصنيفات داخل باب الخط الزمني */}
+          <div className="flex flex-wrap gap-2 mb-4">
+            <button
+              onClick={() => onSelectCategory('all')}
+              className={`px-3 py-1.5 rounded-full text-sm border ${
+                selectedCategory === 'all'
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-gray-50 dark:bg-zinc-800 border-gray-300 dark:border-zinc-700'
+              }`}
+            >
+              جميع الحقب ({wikiStore.getTimeline().length})
+            </button>
+            {portal.categories.map((cat) => (
+              <button
+                key={cat.id}
+                onClick={() => onSelectCategory(cat.id)}
+                className={`px-3 py-1.5 rounded-full text-sm border ${
+                  selectedCategory === cat.id
+                    ? 'bg-blue-600 text-white border-blue-600'
+                    : 'bg-gray-50 dark:bg-zinc-800 border-gray-300 dark:border-zinc-700'
+                }`}
+              >
+                {cat.name}
+              </button>
+            ))}
+          </div>
+
+          <input
+            type="text"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder="تصفية الأحداث حسب السنة أو الكلمة المفتاحية..."
+            className="w-full md:w-96 px-3 py-2 text-sm border border-gray-300 dark:border-zinc-700 rounded bg-transparent"
+          />
+        </div>
+
+        {/* الخط الزمني العمودي */}
+        <div className="relative border-r-2 border-blue-500 mr-4 space-y-6 pr-6">
+          {events.map((ev) => (
+            <div
+              key={ev.id}
+              className="relative bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-5 shadow-sm"
+            >
+              <span className="absolute -right-[33px] top-6 w-4 h-4 rounded-full bg-blue-600 border-4 border-white dark:border-zinc-950" />
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <span className="inline-block px-2.5 py-0.5 text-xs font-bold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 rounded">
+                  {ev.year}
+                </span>
+                {ev.relatedArticleTitle && (
+                  <button
+                    onClick={() => onOpenArticle(ev.relatedArticleTitle!)}
+                    className="text-xs text-blue-600 dark:text-blue-400 hover:underline"
+                  >
+                    اقرأ المقالة المرتبطة: {ev.relatedArticleTitle} ←
+                  </button>
+                )}
+              </div>
+              <h3 className="text-lg font-bold mt-1">{ev.title}</h3>
+              <p className="text-sm text-gray-700 dark:text-gray-300 mt-1 leading-relaxed">
+                {ev.description}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  // بوابة القاموس والأمثال الشعبية
+  const { words, proverbs } = wikiStore.getDictionary();
+  const filteredWords = words.filter((w) => {
+    const matchCat = selectedCategory === 'all' || w.categoryId === selectedCategory;
+    const matchQ = !filterText.trim() || w.term.includes(filterText) || w.meaning.includes(filterText);
+    return matchCat && matchQ;
+  });
+
+  const filteredProverbs = proverbs.filter((p) => {
+    const matchCat = selectedCategory === 'all' || p.categoryId === selectedCategory;
+    const matchQ = !filterText.trim() || p.proverb.includes(filterText) || p.meaning.includes(filterText);
+    return matchCat && matchQ;
+  });
+
+  return (
+    <div className="space-y-6">
+      <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-6">
+        <h1 className="text-2xl font-bold mb-2">{portal.icon} {portal.title}</h1>
+        <p className="text-gray-600 dark:text-gray-400 text-sm mb-4">{portal.description}</p>
+
+        <div className="flex flex-wrap gap-2 mb-4">
+          <button
+            onClick={() => onSelectCategory('all')}
+            className={`px-3 py-1.5 rounded-full text-sm border ${
+              selectedCategory === 'all'
+                ? 'bg-blue-600 text-white border-blue-600'
+                : 'bg-gray-50 dark:bg-zinc-800 border-gray-300 dark:border-zinc-700'
+            }`}
+          >
+            الكل
+          </button>
+          {portal.categories.map((cat) => (
+            <button
+              key={cat.id}
+              onClick={() => onSelectCategory(cat.id)}
+              className={`px-3 py-1.5 rounded-full text-sm border ${
+                selectedCategory === cat.id
+                  ? 'bg-blue-600 text-white border-blue-600'
+                  : 'bg-gray-50 dark:bg-zinc-800 border-gray-300 dark:border-zinc-700'
+              }`}
+            >
+              {cat.name}
+            </button>
+          ))}
+        </div>
+
+        <input
+          type="text"
+          value={filterText}
+          onChange={(e) => setFilterText(e.target.value)}
+          placeholder="ابحث عن مفردة أو مثل شعبي..."
+          className="w-full md:w-96 px-3 py-2 text-sm border border-gray-300 dark:border-zinc-700 rounded bg-transparent"
+        />
+      </div>
+
+      {filteredWords.length > 0 && (
+        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-6">
+          <h2 className="text-lg font-bold border-b border-gray-200 dark:border-zinc-800 pb-2 mb-4">
+            المفردات والمصطلحات ({filteredWords.length})
+          </h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {filteredWords.map((w) => (
+              <div key={w.id} className="p-4 rounded border border-gray-200 dark:border-zinc-800 bg-gray-50/50 dark:bg-zinc-950">
+                <div className="flex items-baseline justify-between">
+                  <span className="font-bold text-lg text-blue-700 dark:text-blue-400">{w.term}</span>
+                  {w.pronunciation && <span className="text-xs text-gray-500">النطق: {w.pronunciation}</span>}
+                </div>
+                <p className="font-medium mt-1">المعنى: {w.meaning}</p>
+                {w.example && <p className="text-xs text-gray-500 mt-2">مثال: {w.example}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {filteredProverbs.length > 0 && (
+        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-6">
+          <h2 className="text-lg font-bold border-b border-gray-200 dark:border-zinc-800 pb-2 mb-4">
+            الأمثال والحكم الشعبية ({filteredProverbs.length})
+          </h2>
+          <div className="space-y-3">
+            {filteredProverbs.map((p) => (
+              <div key={p.id} className="p-4 rounded border-r-4 border-amber-500 bg-amber-50/40 dark:bg-zinc-950">
+                <p className="font-bold text-base">«{p.proverb}»</p>
+                <p className="text-sm text-gray-700 dark:text-gray-300 mt-1">المعنى: {p.meaning}</p>
+                {p.context && <p className="text-xs text-gray-500 mt-1">{p.context}</p>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+ملف src/components/ArticleView.tsx (صفحة المقالة الثلاثية + المحرر + السجل)
+TypeScript
+import React, { useState, useEffect } from 'react';
+import { WikiArticle, PortalId } from '../types/wiki';
+import { PORTALS_CONFIG, getPortalById, getCategoryName } from '../config/portals';
+import { wikiStore } from '../services/wikiStore';
+
+interface ArticleViewProps {
+  article: WikiArticle | null;
+  draftTitle?: string;
+  defaultPortalId?: PortalId;
+  defaultCategoryId?: string;
+  initialMode?: 'read' | 'edit';
+  onNavigateArticle: (title: string) => void;
+  onNavigatePortal: (portalId: PortalId, categoryId?: string) => void;
+  onNavigateHome: () => void;
+  onArticleUpdated: (updated: WikiArticle) => void;
+}
+
+export const ArticleView: React.FC<ArticleViewProps> = ({
+  article,
+  draftTitle = '',
+  defaultPortalId = 'articles',
+  defaultCategoryId = 'general-history',
+  initialMode = 'read',
+  onNavigateArticle,
+  onNavigatePortal,
+  onNavigateHome,
+  onArticleUpdated,
+}) => {
+  const [tab, setTab] = useState<'read' | 'edit' | 'history' | 'talk'>(initialMode);
+
+  // حقول المحرر
+  const [title, setTitle] = useState(article?.title || draftTitle);
+  const [portalId, setPortalId] = useState<PortalId>(article?.portalId || defaultPortalId);
+  const [categoryId, setCategoryId] = useState<string>(article?.categoryId || defaultCategoryId);
+  const [tagsText, setTagsText] = useState(article?.tags.join('، ') || '');
+  const [contentMd, setContentMd] = useState(
+    article?.content_md || `مقدمة موجزة حول **${draftTitle || 'الموضوع'}**.\n\n## الخلفية التاريخية\nأضف التفاصيل والمعلومات الموثقة هنا.\n\n## المراجع والمصادر\n* المصدر الأول.`
+  );
+  const [infoboxRows, setInfoboxRows] = useState<Array<{ key: string; value: string }>>(
+    article
+      ? Object.entries(article.infobox).map(([key, value]) => ({ key, value }))
+      : [{ key: 'التصنيف', value: 'موسوعي' }]
+  );
+  const [editSummary, setEditSummary] = useState('');
+
+  // حقول صفحة النقاش
+  const [commentAuthor, setCommentAuthor] = useState('');
+  const [commentBody, setCommentBody] = useState('');
+
+  useEffect(() => {
+    setTab(article ? initialMode : 'edit');
+    setTitle(article?.title || draftTitle);
+    setPortalId(article?.portalId || defaultPortalId);
+    setCategoryId(article?.categoryId || defaultCategoryId);
+    setTagsText(article?.tags.join('، ') || '');
+    setContentMd(
+      article?.content_md ||
+        `مقدمة موجزة حول **${draftTitle || 'الموضوع'}**.\n\n## الخلفية التاريخية\nأضف التفاصيل والمعلومات الموثقة هنا.\n\n## المراجع والمصادر\n* المصدر الأول.`
+    );
+    setInfoboxRows(
+      article
+        ? Object.entries(article.infobox).map(([key, value]) => ({ key, value }))
+        : [{ key: 'المجال', value: '' }]
+    );
+    setEditSummary('');
+  }, [article, draftTitle, defaultPortalId, defaultCategoryId, initialMode]);
+
+  const currentPortal = getPortalById(article?.portalId || portalId);
+
+  // استخراج العناوين الفرعية لبناء فهرس المحتويات (TOC)
+  const headings = contentMd
+    .split('\n')
+    .filter((line) => line.startsWith('## '))
+    .map((line, idx) => ({
+      id: `sec-${idx}`,
+      text: line.replace(/^##\s+/, '').trim(),
+    }));
+
+  // تحويل نص Markdown وروابط [[...]] إلى عناصر React قابلة للنقر
+  const renderRichLine = (text: string) => {
+    const parts = text.split(/(\[\[.*?\]\]|\*\*.*?\*\*)/g);
+    return parts.map((part, idx) => {
+      if (part.startsWith('[[') && part.endsWith(']]')) {
+        const target = part.slice(2, -2).trim();
+        const exists = wikiStore.checkLinkExists(target);
+        return (
+          <button
+            key={idx}
+            onClick={() => onNavigateArticle(target)}
+            title={exists ? `الانتقال إلى مقالة: ${target}` : `مقالة غير منشأة بعد — انقر لإنشائها`}
+            className={`font-medium underline decoration-dotted mx-0.5 ${
+              exists
+                ? 'text-[#3366CC] dark:text-blue-400 hover:text-blue-800'
+                : 'text-[#BA0000] dark:text-red-400 hover:text-red-700'
+            }`}
+          >
+            {target}
+          </button>
+        );
+      }
+      if (part.startsWith('**') && part.endsWith('**')) {
+        return <strong key={idx}>{part.slice(2, -2)}</strong>;
+      }
+      return <span key={idx}>{part}</span>;
+    });
+  };
+
+  const renderArticleContent = () => {
+    let secCounter = 0;
+    return contentMd.split('\n\n').map((block, index) => {
+      const trimmed = block.trim();
+      if (!trimmed) return null;
+
+      if (trimmed.startsWith('## ')) {
+        const headingText = trimmed.replace(/^##\s+/, '');
+        const anchorId = `sec-${secCounter++}`;
+        return (
+          <h2
+            key={index}
+            id={anchorId}
+            className="text-xl font-bold border-b border-gray-200 dark:border-zinc-800 pb-1.5 mt-7 mb-3 scroll-mt-24"
+          >
+            {headingText}
+          </h2>
+        );
+      }
+
+      if (trimmed.startsWith('* ')) {
+        const items = trimmed.split('\n').map((l) => l.replace(/^\*\s+/, ''));
+        return (
+          <ul key={index} className="list-disc list-inside space-y-1.5 my-3 text-gray-800 dark:text-gray-200">
+            {items.map((item, i) => (
+              <li key={i}>{renderRichLine(item)}</li>
+            ))}
+          </ul>
+        );
+      }
+
+      return (
+        <p key={index} className="my-3 leading-8 text-gray-800 dark:text-gray-200 text-[16px]">
+          {renderRichLine(trimmed)}
+        </p>
+      );
+    });
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!title.trim() || !contentMd.trim()) return;
+
+    const infoboxObj: Record<string, string> = {};
+    infoboxRows.forEach((row) => {
+      if (row.key.trim() && row.value.trim()) {
+        infoboxObj[row.key.trim()] = row.value.trim();
+      }
+    });
+
+    const tags = tagsText
+      .split(/[،,]/)
+      .map((t) => t.trim())
+      .filter(Boolean);
+
+    const saved = wikiStore.saveArticle({
+      title,
+      portalId,
+      categoryId,
+      tags,
+      infobox: infoboxObj,
+      content_md: contentMd,
+      editSummary: editSummary || (article ? 'تحديث محتوى المقالة' : 'إنشاء المقالة'),
+    });
+
+    onArticleUpdated(saved);
+    setTab('read');
+  };
+
+  const handleRevert = (revId: string) => {
+    if (!article) return;
+    const reverted = wikiStore.revertRevision(article.slug, revId);
+    if (reverted) {
+      onArticleUpdated(reverted);
+      setTab('read');
+    }
+  };
+
+  const handleAddComment = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!article || !commentBody.trim()) return;
+    const updated = wikiStore.addTalkComment(article.slug, commentAuthor, commentBody);
+    if (updated) {
+      onArticleUpdated({ ...updated });
+      setCommentBody('');
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* شريط مسار التنقل الهرمي: الرئيسية / الباب / التصنيف / المقالة */}
+      <nav className="flex flex-wrap items-center gap-2 text-xs text-gray-600 dark:text-gray-400 bg-white dark:bg-zinc-900 px-4 py-2.5 rounded border border-gray-200 dark:border-zinc-800">
+        <button onClick={onNavigateHome} className="hover:text-blue-600">الرئيسية</button>
+        <span>/</span>
+        <button onClick={() => onNavigatePortal(currentPortal.id)} className="hover:text-blue-600 font-medium">
+          {currentPortal.icon} {currentPortal.title}
+        </button>
+        <span>/</span>
+        <button
+          onClick={() => onNavigatePortal(currentPortal.id, article?.categoryId || categoryId)}
+          className="hover:text-blue-600"
+        >
+          {getCategoryName(currentPortal.id, article?.categoryId || categoryId)}
+        </button>
+        <span>/</span>
+        <span className="font-bold text-gray-900 dark:text-white">{article?.title || draftTitle || 'مقالة جديدة'}</span>
+      </nav>
+
+      {/* شريط التبويبات الموسوعي */}
+      <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-6">
+        <div className="flex flex-wrap items-center justify-between border-b border-gray-200 dark:border-zinc-800 pb-3 mb-5 gap-3">
+          <div className="flex gap-2">
+            {article && (
+              <button
+                onClick={() => setTab('read')}
+                className={`px-3 py-1.5 text-sm rounded ${
+                  tab === 'read' ? 'bg-blue-600 text-white font-bold' : 'text-blue-600 hover:bg-gray-100 dark:hover:bg-zinc-800'
+                }`}
+              >
+                اقرأ
+              </button>
+            )}
+            <button
+              onClick={() => setTab('edit')}
+              className={`px-3 py-1.5 text-sm rounded ${
+                tab === 'edit' ? 'bg-blue-600 text-white font-bold' : 'text-blue-600 hover:bg-gray-100 dark:hover:bg-zinc-800'
+              }`}
+            >
+              {article ? 'عدّل' : 'إنشاء المقالة'}
+            </button>
+            {article && (
+              <>
+                <button
+                  onClick={() => setTab('history')}
+                  className={`px-3 py-1.5 text-sm rounded ${
+                    tab === 'history' ? 'bg-blue-600 text-white font-bold' : 'text-blue-600 hover:bg-gray-100 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  تاريخ التعديلات ({article.revisions.length})
+                </button>
+                <button
+                  onClick={() => setTab('talk')}
+                  className={`px-3 py-1.5 text-sm rounded ${
+                    tab === 'talk' ? 'bg-blue-600 text-white font-bold' : 'text-blue-600 hover:bg-gray-100 dark:hover:bg-zinc-800'
+                  }`}
+                >
+                  صفحة النقاش ({article.comments.length})
+                </button>
+              </>
+            )}
+          </div>
+          {article && <span className="text-xs text-gray-500">آخر تحديث: {article.updatedAt}</span>}
+        </div>
+
+        {/* وضع القراءة: تخطيط ثلاثي الأعمدة */}
+        {tab === 'read' && article && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* العمود الأيمن: فهرس المحتويات العائم */}
+            <aside className="lg:col-span-3 lg:sticky lg:top-20 bg-gray-50 dark:bg-zinc-950 border border-gray-200 dark:border-zinc-800 rounded p-4">
+              <h4 className="font-bold text-sm border-b border-gray-200 dark:border-zinc-800 pb-2 mb-3">
+                محتويات المقالة
+              </h4>
+              {headings.length > 0 ? (
+                <ul className="space-y-2 text-sm">
+                  {headings.map((h) => (
+                    <li key={h.id}>
+                      <a href={`#${h.id}`} className="text-blue-600 dark:text-blue-400 hover:underline">
+                        {h.text}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-xs text-gray-500">مقالة موجزة بدون عناوين فرعية</p>
+              )}
+            </aside>
+
+            {/* العمود الأوسط: متن المقالة */}
+            <article className="lg:col-span-6">
+              <h1 className="text-3xl font-bold border-b border-gray-300 dark:border-zinc-700 pb-2 mb-2">
+                {article.title}
+              </h1>
+              <p className="text-xs text-gray-500 mb-5">
+                من ويكي فيلي — {currentPortal.shortTitle} / {getCategoryName(article.portalId, article.categoryId)}
+              </p>
+
+              <div>{renderArticleContent()}</div>
+
+              {/* شريط التصنيفات والوسوم في أسفل المقالة */}
+              <div className="mt-8 pt-4 border-t border-gray-200 dark:border-zinc-800 flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-bold text-gray-600 dark:text-gray-400">التصنيف:</span>
+                <button
+                  onClick={() => onNavigatePortal(article.portalId, article.categoryId)}
+                  className="px-2.5 py-1 bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 rounded hover:underline"
+                >
+                  {getCategoryName(article.portalId, article.categoryId)}
+                </button>
+                {article.tags.map((tag, i) => (
+                  <span key={i} className="px-2 py-1 bg-gray-100 dark:bg-zinc-800 rounded text-gray-600 dark:text-gray-300">
+                    #{tag}
+                  </span>
+                ))}
+              </div>
+            </article>
+
+            {/* العمود الأيسر: صندوق المعلومات (Infobox) */}
+            <aside className="lg:col-span-3 bg-gray-50 dark:bg-zinc-950 border border-gray-300 dark:border-zinc-700 rounded p-4 text-sm">
+              <div className="bg-gray-200 dark:bg-zinc-800 font-bold text-center py-2 px-3 rounded mb-3">
+                {article.title}
+              </div>
+              <table className="w-full border-collapse">
+                <tbody>
+                  <tr className="border-b border-gray-200 dark:border-zinc-800">
+                    <th className="text-right py-2 text-gray-500 font-medium w-2/5">الباب</th>
+                    <td className="py-2 font-medium">{currentPortal.shortTitle}</td>
+                  </tr>
+                  {Object.entries(article.infobox).map(([k, v]) => (
+                    <tr key={k} className="border-b border-gray-200 dark:border-zinc-800 last:border-none">
+                      <th className="text-right py-2 text-gray-500 font-medium w-2/5 align-top">{k}</th>
+                      <td className="py-2">{v}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </aside>
+          </div>
+        )}
+
+        {/* وضع التحرير والإنشاء */}
+        {tab === 'edit' && (
+          <form onSubmit={handleSave} className="space-y-5">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div>
+                <label className="block text-xs font-bold mb-1">عنوان المقالة</label>
+                <input
+                  type="text"
+                  required
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-zinc-700 rounded bg-transparent text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold mb-1">الباب الرئيسي</label>
+                <select
+                  value={portalId}
+                  onChange={(e) => {
+                    const nextPortal = e.target.value as PortalId;
+                    setPortalId(nextPortal);
+                    const firstCat = getPortalById(nextPortal).categories[0]?.id || 'general-history';
+                    setCategoryId(firstCat);
+                  }}
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-zinc-700 rounded bg-white dark:bg-zinc-900 text-sm"
+                >
+                  {PORTALS_CONFIG.filter((p) => !p.isSpecialView).map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold mb-1">التصنيف الفرعي داخل الباب</label>
+                <select
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-zinc-700 rounded bg-white dark:bg-zinc-900 text-sm"
+                >
+                  {getPortalById(portalId).categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* محرر حقول صندوق المعلومات Infobox */}
+            <div className="p-4 bg-gray-50 dark:bg-zinc-950 border border-gray-200 dark:border-zinc-800 rounded">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-bold">بيانات صندوق المعلومات (Infobox)</span>
+                <button
+                  type="button"
+                  onClick={() => setInfoboxRows([...infoboxRows, { key: '', value: '' }])}
+                  className="text-xs text-blue-600 hover:underline"
+                >
+                  + إضافة حقل جديد
+                </button>
+              </div>
+              <div className="space-y-2">
+                {infoboxRows.map((row, idx) => (
+                  <div key={idx} className="flex gap-2">
+                    <input
+                      type="text"
+                      placeholder="اسم الحقل (مثل: الموقع)"
+                      value={row.key}
+                      onChange={(e) => {
+                        const copy = [...infoboxRows];
+                        copy[idx].key = e.target.value;
+                        setInfoboxRows(copy);
+                      }}
+                      className="w-1/3 px-2.5 py-1.5 text-xs border border-gray-300 dark:border-zinc-700 rounded bg-transparent"
+                    />
+                    <input
+                      type="text"
+                      placeholder="القيمة (مثل: بغداد)"
+                      value={row.value}
+                      onChange={(e) => {
+                        const copy = [...infoboxRows];
+                        copy[idx].value = e.target.value;
+                        setInfoboxRows(copy);
+                      }}
+                      className="flex-1 px-2.5 py-1.5 text-xs border border-gray-300 dark:border-zinc-700 rounded bg-transparent"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setInfoboxRows(infoboxRows.filter((_, i) => i !== idx))}
+                      className="px-2 text-red-600 text-xs"
+                    >
+                      حذف
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="flex justify-between items-center mb-1">
+                <label className="text-xs font-bold">نص المقالة (يدعم ## للعناوين و [[اسم المقالة]] للروابط الداخلية)</label>
+              </div>
+              <textarea
+                rows={11}
+                required
+                value={contentMd}
+                onChange={(e) => setContentMd(e.target.value)}
+                className="w-full p-3 border border-gray-300 dark:border-zinc-700 rounded bg-transparent text-sm leading-7"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-bold mb-1">الوسوم (مفصولة بفاصلة)</label>
+                <input
+                  type="text"
+                  value={tagsText}
+                  onChange={(e) => setTagsText(e.target.value)}
+                  placeholder="تاريخ، تراث، بغداد"
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-zinc-700 rounded bg-transparent text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold mb-1">ملخص التعديل</label>
+                <input
+                  type="text"
+                  required
+                  value={editSummary}
+                  onChange={(e) => setEditSummary(e.target.value)}
+                  placeholder="اذكر بإيجاز ما قمت بإضافته أو تعديله..."
+                  className="w-full px-3 py-2 border border-gray-300 dark:border-zinc-700 rounded bg-transparent text-sm"
+                />
+              </div>
+            </div>
+
+            <div className="flex gap-3">
+              <button type="submit" className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded text-sm font-bold">
+                حفظ ونشر التعديل
+              </button>
+              {article && (
+                <button
+                  type="button"
+                  onClick={() => setTab('read')}
+                  className="px-4 py-2 border border-gray-300 dark:border-zinc-700 rounded text-sm"
+                >
+                  إلغاء
+                </button>
+              )}
+            </div>
+          </form>
+        )}
+
+        {/* وضع سجل التعديلات */}
+        {tab === 'history' && article && (
+          <div className="space-y-3">
+            <h2 className="text-lg font-bold mb-3">سجل المراجعات التاريخي لمقالة «{article.title}»</h2>
+            {article.revisions.map((rev, index) => (
+              <div
+                key={rev.id}
+                className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded border border-gray-200 dark:border-zinc-800 bg-gray-50/50 dark:bg-zinc-950 text-sm"
+              >
+                <div>
+                  <span className="font-bold">{rev.timestamp}</span>
+                  <span className="mx-2 text-gray-400">•</span>
+                  <span className="text-blue-600 dark:text-blue-400">{rev.author}</span>
+                  <span className="mx-2 text-gray-400">•</span>
+                  <span className={rev.byteDiff >= 0 ? 'text-emerald-600 font-mono' : 'text-red-600 font-mono'}>
+                    ({rev.byteDiff >= 0 ? `+${rev.byteDiff}` : rev.byteDiff} بايت)
+                  </span>
+                  <p className="text-gray-600 dark:text-gray-400 text-xs mt-1">ملخص: {rev.summary}</p>
+                </div>
+                {index > 0 && rev.content_md && (
+                  <button
+                    onClick={() => handleRevert(rev.id)}
+                    className="px-3 py-1 text-xs border border-amber-500 text-amber-700 dark:text-amber-400 rounded hover:bg-amber-50 dark:hover:bg-zinc-800"
+                  >
+                    استرجاع هذه النسخة
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* وضع صفحة النقاش */}
+        {tab === 'talk' && article && (
+          <div className="space-y-6">
+            <h2 className="text-lg font-bold">نقاش المحررين حول «{article.title}»</h2>
+            <div className="space-y-3">
+              {article.comments.length === 0 ? (
+                <p className="text-sm text-gray-500">لا توجد ملاحظات نقاشية على هذه المقالة بعد.</p>
+              ) : (
+                article.comments.map((c) => (
+                  <div key={c.id} className="p-4 rounded border border-gray-200 dark:border-zinc-800 bg-gray-50 dark:bg-zinc-950">
+                    <div className="flex justify-between text-xs text-gray-500 mb-1">
+                      <span className="font-bold text-gray-800 dark:text-gray-200">{c.author}</span>
+                      <span>{c.timestamp}</span>
+                    </div>
+                    <p className="text-sm leading-6">{c.body}</p>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form onSubmit={handleAddComment} className="space-y-3 border-t border-gray-200 dark:border-zinc-800 pt-4">
+              <input
+                type="text"
+                value={commentAuthor}
+                onChange={(e) => setCommentAuthor(e.target.value)}
+                placeholder="اسمك أو صفتك (اختياري)"
+                className="w-full md:w-72 px-3 py-2 text-sm border border-gray-300 dark:border-zinc-700 rounded bg-transparent"
+              />
+              <textarea
+                rows={3}
+                required
+                value={commentBody}
+                onChange={(e) => setCommentBody(e.target.value)}
+                placeholder="اكتب ملاحظتك حول المصادر أو اقتراح تطوير المقالة..."
+                className="w-full p-3 text-sm border border-gray-300 dark:border-zinc-700 rounded bg-transparent"
+              />
+              <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded text-sm font-medium">
+                إضافة تعليق للنقاش
+              </button>
+            </form>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+5. التطبيق الرئيسي الجامع (src/App.tsx)
+يجمع هذا الملف الصفحة الرئيسية (شبكة الأبواب السبعة والتصنيفات المتداخلة)، صفحة تصفح الباب وتصنيفاته، البحث الفوري الشامل، استيراد وتصدير ملفات JSON، والوضع الليلي:
+
+TypeScript
+import React, { useState, useRef } from 'react';
+import { PortalId, WikiArticle } from './types/wiki';
+import { PORTALS_CONFIG, getPortalById, getCategoryName } from './config/portals';
+import { wikiStore } from './services/wikiStore';
+import { ArticleView } from './components/ArticleView';
+import { SpecialPortalsView } from './components/SpecialPortals';
+
+type ViewState =
+  | { type: 'home' }
+  | { type: 'portal'; portalId: PortalId; categoryId: string }
+  | { type: 'article'; article: WikiArticle | null; draftTitle?: string; initialMode?: 'read' | 'edit' };
+
+export default function App() {
+  const [view, setView] = useState<ViewState>({ type: 'home' });
+  const [searchQuery, setSearchQuery] = useState('');
+  const [darkMode, setDarkMode] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const forceRefresh = () => setRefreshTick((t) => t + 1);
+
+  const openArticleByTitle = (title: string) => {
+    setSearchQuery('');
+    const found = wikiStore.getArticleBySlugOrTitle(title);
+    if (found) {
+      setView({ type: 'article', article: found, initialMode: 'read' });
+    } else {
+      setView({ type: 'article', article: null, draftTitle: title, initialMode: 'edit' });
+    }
+  };
+
+  const openRandomArticle = () => {
+    const all = wikiStore.getArticles();
+    if (all.length === 0) return;
+    const random = all[Math.floor(Math.random() * all.length)];
+    setView({ type: 'article', article: random, initialMode: 'read' });
+  };
+
+  const handleExportJson = () => {
+    const dataStr = wikiStore.exportJson();
+    const blob = new Blob([dataStr], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `wikifili-export-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportJsonFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const res = wikiStore.importJson(String(reader.result));
+        alert(`تم الاستيراد بنجاح: ${res.importedArticles} مقالة و ${res.importedWords} مفردة.`);
+        forceRefresh();
+      } catch {
+        alert('تعذر قراءة ملف JSON. تأكد من سلامة صيغة الملف.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const searchResults = searchQuery.trim() ? wikiStore.searchAll(searchQuery) : null;
+  const allArticles = wikiStore.getArticles();
+
+  return (
+    <div dir="rtl" className={darkMode ? 'dark' : ''}>
+      <div className="min-h-screen bg-[#F8F9FA] dark:bg-zinc-950 text-[#202122] dark:text-zinc-100 font-sans">
+        {/* الشريط العلوي */}
+        <header className="sticky top-0 z-40 bg-white dark:bg-zinc-900 border-b border-gray-200 dark:border-zinc-800 shadow-xs">
+          <div className="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            {/* الشعار */}
+            <button
+              onClick={() => setView({ type: 'home' })}
+              className="flex items-center gap-2.5 text-right cursor-pointer"
+            >
+              <div className="w-10 h-10 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-xl">
+                و
+              </div>
+              <div>
+                <div className="font-bold text-lg leading-tight">ويكي فيلي</div>
+                <div className="text-[11px] text-gray-500 dark:text-gray-400">الموسوعة الوثائقية والمعرفية</div>
+              </div>
+            </button>
+
+            {/* مربع البحث الفوري */}
+            <div className="relative flex-1 max-w-md">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ابحث في الأبواب، المقالات، الشخصيات، والقاموس..."
+                className="w-full px-3.5 py-2 text-sm border border-gray-300 dark:border-zinc-700 rounded-md bg-gray-50 dark:bg-zinc-950 focus:outline-none focus:border-blue-500"
+              />
+              {searchResults && (
+                <div className="absolute right-0 left-0 top-full mt-1 bg-white dark:bg-zinc-900 border border-gray-300 dark:border-zinc-700 rounded-md shadow-lg max-h-80 overflow-y-auto z-50">
+                  {searchResults.articles.map((art) => (
+                    <button
+                      key={art.id}
+                      onClick={() => openArticleByTitle(art.title)}
+                      className="w-full text-right px-4 py-2.5 hover:bg-gray-100 dark:hover:bg-zinc-800 border-b border-gray-100 dark:border-zinc-800 block"
+                    >
+                      <div className="font-bold text-sm text-blue-600 dark:text-blue-400">{art.title}</div>
+                      <div className="text-xs text-gray-500">
+                        {getPortalById(art.portalId).shortTitle} / {getCategoryName(art.portalId, art.categoryId)}
+                      </div>
+                    </button>
+                  ))}
+                  {searchResults.words.map((w) => (
+                    <button
+                      key={w.id}
+                      onClick={() => {
+                        setSearchQuery('');
+                        setView({ type: 'portal', portalId: 'dictionary', categoryId: 'all' });
+                      }}
+                      className="w-full text-right px-4 py-2 hover:bg-gray-100 dark:hover:bg-zinc-800 border-b border-gray-100 dark:border-zinc-800 block text-xs"
+                    >
+                      📖 <strong>{w.term}</strong>: {w.meaning}
+                    </button>
+                  ))}
+                  {searchResults.articles.length === 0 && searchResults.words.length === 0 && (
+                    <button
+                      onClick={() => openArticleByTitle(searchQuery.trim())}
+                      className="w-full text-right px-4 py-3 text-sm text-red-600 hover:bg-gray-50 dark:hover:bg-zinc-800"
+                    >
+                      + إنشاء مقالة جديدة بعنوان «{searchQuery.trim()}»
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* أزرار الأدوات */}
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <button
+                onClick={openRandomArticle}
+                className="px-3 py-2 rounded border border-gray-300 dark:border-zinc-700 hover:bg-gray-100 dark:hover:bg-zinc-800"
+              >
+                مقالة عشوائية
+              </button>
+              <button
+                onClick={() => setView({ type: 'article', article: null, draftTitle: '', initialMode: 'edit' })}
+                className="px-3 py-2 rounded bg-blue-600 hover:bg-blue-700 text-white font-bold"
+              >
+                + مقالة جديدة
+              </button>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                className="px-3 py-2 rounded border border-gray-300 dark:border-zinc-700 hover:bg-gray-100 dark:hover:bg-zinc-800"
+                title="استيراد ملف JSON"
+              >
+                استيراد JSON
+              </button>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".json"
+                onChange={handleImportJsonFile}
+                className="hidden"
+              />
+              <button
+                onClick={handleExportJson}
+                className="px-3 py-2 rounded border border-gray-300 dark:border-zinc-700 hover:bg-gray-100 dark:hover:bg-zinc-800"
+                title="تصدير قاعدة البيانات كملف JSON"
+              >
+                تصدير JSON
+              </button>
+              <button
+                onClick={() => setDarkMode(!darkMode)}
+                className="px-2.5 py-2 rounded border border-gray-300 dark:border-zinc-700"
+                title="تبديل المظهر"
+              >
+                {darkMode ? '☀️' : '🌙'}
+              </button>
+            </div>
+          </div>
+
+          {/* شريط التنقل السريع بين الأبواب السبعة */}
+          <div className="bg-gray-50 dark:bg-zinc-950 border-t border-gray-200 dark:border-zinc-800">
+            <div className="max-w-7xl mx-auto px-4 py-2 flex items-center gap-2 overflow-x-auto text-xs">
+              <button
+                onClick={() => setView({ type: 'home' })}
+                className={`px-3 py-1 rounded whitespace-nowrap font-medium ${
+                  view.type === 'home'
+                    ? 'bg-blue-600 text-white'
+                    : 'hover:bg-gray-200 dark:hover:bg-zinc-800'
+                }`}
+              >
+                الرئيسية
+              </button>
+              {PORTALS_CONFIG.map((portal) => {
+                const isActive = view.type === 'portal' && view.portalId === portal.id;
+                return (
+                  <button
+                    key={portal.id}
+                    onClick={() => setView({ type: 'portal', portalId: portal.id, categoryId: 'all' })}
+                    className={`px-3 py-1 rounded whitespace-nowrap font-medium ${
+                      isActive
+                        ? 'bg-blue-600 text-white'
+                        : 'hover:bg-gray-200 dark:hover:bg-zinc-800'
+                    }`}
+                  >
+                    {portal.icon} {portal.shortTitle}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </header>
+
+        {/* المحتوى الرئيسي */}
+        <main className="max-w-7xl mx-auto px-4 py-6" data-refresh={refreshTick}>
+          {/* 1. الصفحة الرئيسية: شبكة الأبواب والتصنيفات المتداخلة */}
+          {view.type === 'home' && (
+            <div className="space-y-8">
+              {/* بطاقة الترحيب والإحصائيات */}
+              <section className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-6 md:p-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+                <div>
+                  <h1 className="text-2xl md:text-3xl font-bold mb-2">مرحباً بك في موسوعة ويكي فيلي</h1>
+                  <p className="text-gray-600 dark:text-gray-400 text-sm max-w-2xl leading-relaxed">
+                    بوابة معرفية ووثائقية منظمة بنظام الأبواب والتصنيفات المتخصصة لتوثيق التاريخ، الشخصيات، المدن، العشائر، الوثائق، واللغة.
+                  </p>
+                </div>
+                <div className="flex gap-4 text-center shrink-0">
+                  <div className="px-4 py-3 bg-blue-50 dark:bg-blue-950/50 rounded-lg border border-blue-100 dark:border-blue-900">
+                    <div className="text-2xl font-bold text-blue-600 dark:text-blue-400">{allArticles.length}</div>
+                    <div className="text-xs text-gray-600 dark:text-gray-400">مقالة موثقة</div>
+                  </div>
+                  <div className="px-4 py-3 bg-emerald-50 dark:bg-emerald-950/50 rounded-lg border border-emerald-100 dark:border-emerald-900">
+                    <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{PORTALS_CONFIG.length}</div>
+                    <div className="text-xs text-gray-600 dark:text-gray-400">أبواب معرفية</div>
+                  </div>
+                </div>
+              </section>
+
+              {/* شبكة الأبواب السبعة وداخل كل باب تصنيفاته */}
+              <section>
+                <h2 className="text-xl font-bold mb-4">أبواب الموسوعة وتصنيفاتها</h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {PORTALS_CONFIG.map((portal) => {
+                    const count = portal.isSpecialView
+                      ? portal.id === 'timeline'
+                        ? wikiStore.getTimeline().length
+                        : wikiStore.getDictionary().words.length + wikiStore.getDictionary().proverbs.length
+                      : wikiStore.getArticlesByPortal(portal.id).length;
+
+                    return (
+                      <div
+                        key={portal.id}
+                        className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-5 flex flex-col justify-between hover:border-blue-400 transition-colors"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between mb-2">
+                            <button
+                              onClick={() => setView({ type: 'portal', portalId: portal.id, categoryId: 'all' })}
+                              className="text-lg font-bold text-blue-700 dark:text-blue-400 hover:underline text-right"
+                            >
+                              {portal.icon} {portal.title}
+                            </button>
+                            <span className="text-xs px-2 py-0.5 bg-gray-100 dark:bg-zinc-800 rounded-full text-gray-600 dark:text-gray-300">
+                              {count} مدخل
+                            </span>
+                          </div>
+                          <p className="text-xs text-gray-600 dark:text-gray-400 mb-4 leading-relaxed">
+                            {portal.description}
+                          </p>
+                        </div>
+
+                        {/* التصنيفات الفرعية داخل الباب */}
+                        <div className="pt-3 border-t border-gray-100 dark:border-zinc-800">
+                          <div className="text-[11px] font-bold text-gray-500 mb-2">التصنيفات الفرعية:</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {portal.categories.map((cat) => (
+                              <button
+                                key={cat.id}
+                                onClick={() =>
+                                  setView({ type: 'portal', portalId: portal.id, categoryId: cat.id })
+                                }
+                                className="text-xs px-2.5 py-1 rounded bg-gray-50 dark:bg-zinc-950 border border-gray-200 dark:border-zinc-800 hover:border-blue-500 hover:text-blue-600 transition-colors"
+                              >
+                                {cat.name}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* أحدث المقالات المضافة */}
+              <section className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-6">
+                <h2 className="text-lg font-bold mb-4">أحدث المقالات والمدخلات</h2>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {allArticles.slice(0, 6).map((art) => (
+                    <div
+                      key={art.id}
+                      onClick={() => setView({ type: 'article', article: art, initialMode: 'read' })}
+                      className="p-4 rounded border border-gray-200 dark:border-zinc-800 hover:border-blue-500 cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between text-xs text-gray-500 mb-1">
+                        <span>
+                          {getPortalById(art.portalId).icon} {getPortalById(art.portalId).shortTitle} /{' '}
+                          {getCategoryName(art.portalId, art.categoryId)}
+                        </span>
+                        <span>{art.updatedAt}</span>
+                      </div>
+                      <h3 className="font-bold text-blue-700 dark:text-blue-400">{art.title}</h3>
+                      <p className="text-xs text-gray-600 dark:text-gray-400 mt-1 line-clamp-2">
+                        {art.content_md.replace(/[#*\[\]]/g, '')}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* 2. صفحة تصفح الباب وتصنيفاته الفرعية */}
+          {view.type === 'portal' && (
+            <div>
+              {view.portalId === 'timeline' || view.portalId === 'dictionary' ? (
+                <SpecialPortalsView
+                  portalId={view.portalId}
+                  selectedCategory={view.categoryId}
+                  onSelectCategory={(catId) =>
+                    setView({ type: 'portal', portalId: view.portalId, categoryId: catId })
+                  }
+                  onOpenArticle={openArticleByTitle}
+                />
+              ) : (
+                (() => {
+                  const portal = getPortalById(view.portalId);
+                  const portalArticles = wikiStore.getArticlesByPortal(view.portalId, view.categoryId);
+                  return (
+                    <div className="space-y-6">
+                      <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-6">
+                        <div className="flex flex-wrap items-center justify-between gap-4 mb-3">
+                          <div>
+                            <h1 className="text-2xl font-bold">
+                              {portal.icon} {portal.title}
+                            </h1>
+                            <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{portal.description}</p>
+                          </div>
+                          <button
+                            onClick={() =>
+                              setView({ type: 'article', article: null, draftTitle: '', initialMode: 'edit' })
+                            }
+                            className="px-4 py-2 bg-blue-600 text-white rounded text-sm font-bold"
+                          >
+                            + إضافة مدخل في هذا الباب
+                          </button>
+                        </div>
+
+                        {/* أزرار تصفية التصنيفات الفرعية داخل الباب */}
+                        <div className="flex flex-wrap gap-2 pt-4 border-t border-gray-100 dark:border-zinc-800">
+                          <button
+                            onClick={() => setView({ type: 'portal', portalId: portal.id, categoryId: 'all' })}
+                            className={`px-3 py-1.5 rounded-full text-xs font-medium border ${
+                              view.categoryId === 'all'
+                                ? 'bg-blue-600 text-white border-blue-600'
+                                : 'bg-gray-50 dark:bg-zinc-800 border-gray-300 dark:border-zinc-700'
+                            }`}
+                          >
+                            جميع التصنيفات ({wikiStore.getArticlesByPortal(portal.id).length})
+                          </button>
+                          {portal.categories.map((cat) => {
+                            const catCount = wikiStore.getArticlesByPortal(portal.id, cat.id).length;
+                            return (
+                              <button
+                                key={cat.id}
+                                onClick={() =>
+                                  setView({ type: 'portal', portalId: portal.id, categoryId: cat.id })
+                                }
+                                className={`px-3 py-1.5 rounded-full text-xs font-medium border ${
+                                  view.categoryId === cat.id
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : 'bg-gray-50 dark:bg-zinc-800 border-gray-300 dark:border-zinc-700'
+                                }`}
+                              >
+                                {cat.name} ({catCount})
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      {/* قائمة المقالات داخل التصنيف المختار */}
+                      {portalArticles.length === 0 ? (
+                        <div className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-10 text-center text-gray-500">
+                          لا توجد مقالات في هذا التصنيف حالياً. يمكنك إضافة أول مقالة الآن.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                          {portalArticles.map((art) => (
+                            <div
+                              key={art.id}
+                              onClick={() => setView({ type: 'article', article: art, initialMode: 'read' })}
+                              className="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-lg p-5 hover:border-blue-500 cursor-pointer flex flex-col justify-between"
+                            >
+                              <div>
+                                <span className="inline-block text-[11px] px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 mb-2">
+                                  {getCategoryName(art.portalId, art.categoryId)}
+                                </span>
+                                <h3 className="text-lg font-bold text-blue-700 dark:text-blue-400 mb-2">
+                                  {art.title}
+                                </h3>
+                                <p className="text-xs text-gray-600 dark:text-gray-400 leading-relaxed line-clamp-3">
+                                  {art.content_md.replace(/[#*\[\]]/g, '')}
+                                </p>
+                              </div>
+                              <div className="mt-4 pt-2 border-t border-gray-100 dark:border-zinc-800 flex justify-between text-[11px] text-gray-400">
+                                <span>{art.revisions.length} مراجعة</span>
+                                <span>{art.updatedAt}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()
+              )}
+            </div>
+          )}
+
+          {/* 3. صفحة عرض وتحرير المقالة */}
+          {view.type === 'article' && (
+            <ArticleView
+              article={view.article}
+              draftTitle={view.draftTitle}
+              initialMode={view.initialMode}
+              onNavigateArticle={openArticleByTitle}
+              onNavigatePortal={(portalId, categoryId = 'all') =>
+                setView({ type: 'portal', portalId, categoryId })
+              }
+              onNavigateHome={() => setView({ type: 'home' })}
+              onArticleUpdated={(updated) => {
+                forceRefresh();
+                setView({ type: 'article', article: updated, initialMode: 'read' });
+              }}
+            />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+}
+هل كنت تود إضافة ميزة أخرى في نهاية رسالتك (مثل رفع الصور أو نظام مستخدمين أو تصدير المقالات بصيغة Word)؟
+
+نعم

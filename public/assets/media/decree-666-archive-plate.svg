@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" dir="rtl">
+  <rect width="800" height="500" fill="#FBF8F3"/>
+  <rect x="24" y="24" width="752" height="452" fill="none" stroke="#D1C7B8" stroke-width="2"/>
+  <rect x="220" y="110" width="360" height="250" rx="4" fill="#FFFFFF" stroke="#A89F91" stroke-width="1.5"/>
+  <line x1="255" y1="160" x2="545" y2="160" stroke="#9A3412" stroke-width="2"/>
+  <line x1="255" y1="195" x2="545" y2="195" stroke="#D6D3D1" stroke-width="2"/>
+  <line x1="255" y1="225" x2="510" y2="225" stroke="#D6D3D1" stroke-width="2"/>
+  <line x1="255" y1="255" x2="530" y2="255" stroke="#D6D3D1" stroke-width="2"/>
+  <line x1="255" y1="285" x2="480" y2="285" stroke="#D6D3D1" stroke-width="2"/>
+  <text x="400" y="82" text-anchor="middle" font-family="serif" font-size="22" fill="#9A3412" font-weight="bold">الأرشيف الوثائقي والحقوقي — ويكي فيلي</text>
+  <text x="400" y="148" text-anchor="middle" font-family="serif" font-size="22" fill="#1C1917" font-weight="bold">وثائق قرار 666 (1980) وحكم 2010</text>
+  <text x="400" y="395" text-anchor="middle" font-family="sans-serif" font-size="16" fill="#44403C">سجل الوثائق الرسمية والاعتراف القضائي والبرلماني بالإبادة الجماعية</text>
+  <text x="400" y="430" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#78716C">بوابة الفيديو والصور · صور تاريخية ووثائقية</text>
+</svg>

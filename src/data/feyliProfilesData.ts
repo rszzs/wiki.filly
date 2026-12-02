@@ -3,7 +3,8 @@ import {
   Article,
   ArticleSection,
   ArticleSnapshot,
-  InfoboxRow
+  InfoboxRow,
+  migrateSubcategoriesForPortal
 } from '../types/encyclopedia';
 
 interface RawFeyliProfile {
@@ -447,7 +448,7 @@ function buildProfileSnapshot(profile: RawFeyliProfile): ArticleSnapshot {
   return {
     name: profile.title,
     subtitle: profile.current_role,
-    portal: 'شخصيات وأعلام',
+    portal: 'الشخصيات والأعلام',
     articleType: 'person',
     summary: `${profile.summary}[1]`,
     field: profile.field,
@@ -459,7 +460,12 @@ function buildProfileSnapshot(profile: RawFeyliProfile): ArticleSnapshot {
     notableWorks: profile.notableWorks,
     infoboxRows,
     categories: profile.categories,
-    subcategories: profile.subcategories,
+    subcategories: migrateSubcategoriesForPortal('الشخصيات والأعلام', profile.subcategories, {
+      name: profile.title,
+      subtitle: profile.current_role,
+      field: profile.field,
+      categories: profile.categories
+    }),
     sections,
     references: [
       {

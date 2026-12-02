@@ -10,14 +10,22 @@ import {
   inferArticleType
 } from '../types/encyclopedia';
 import {
+  getAboutPath,
   getAbsoluteUrl,
   getArticlePath,
   getCategoryPath,
+  getContributionsPath,
   getDirectoryPath,
   getHomePath,
+  getLegalPath,
   getPortalPath,
+  getSearchPath,
+  getSitemapPath,
   getSubcategoryPath
 } from './routes';
+import { Language } from '../i18n/LanguageContext';
+import { getLocalizedArticle } from '../i18n/articleTranslations';
+import { getSiteBrand, translatePortalLabel } from '../i18n/translations';
 
 import archivalBannerUrl from '../assets/images/archival_encyclopedia_banner_1795254534693.jpg';
 
@@ -88,6 +96,7 @@ function parseCoordinates(raw?: string): { latitude: number; longitude: number }
 
 export type SeoPageDescriptor =
   | { kind: 'home'; articles: Article[] }
+  | { kind: 'about'; articles: Article[] }
   | {
       kind: 'directory';
       portal: WikiPortal | 'الكل';
@@ -96,20 +105,31 @@ export type SeoPageDescriptor =
       filteredArticles: Article[];
     }
   | { kind: 'article'; article: Article }
+  | { kind: 'search'; query?: string }
+  | { kind: 'legal' }
+  | { kind: 'contributions' }
+  | { kind: 'sitemap'; articles: Article[] }
+  | { kind: 'not-found'; path: string }
   | { kind: 'admin' };
 
 export function applySeoMetadata(
   descriptor: SeoPageDescriptor,
-  settings: SystemSettings
+  settings: SystemSettings,
+  lang: Language = 'ar'
 ): void {
   if (typeof document === 'undefined') return;
 
-  const siteName = settings.siteName || 'ويكي فيلي';
+  const isEn = lang === 'en';
+  const brand = getSiteBrand(lang, settings.siteName, settings.siteSubtitle);
+  const siteName = brand.name;
+  const ogLocale = isEn ? 'en_US' : 'ar_IQ';
   const defaultImage = getAbsoluteUrl(DEFAULT_OG_IMAGE_PATH);
 
   if (descriptor.kind === 'admin') {
-    const title = `لوحة الإدارة — ${siteName}`;
-    const description = `بوابة الإشراف والمراجعة المركزية لموسوعة ${siteName}.`;
+    const title = isEn ? `Admin Dashboard — ${siteName}` : `لوحة الإدارة — ${siteName}`;
+    const description = isEn
+      ? `Editorial moderation and archive management console for ${siteName}.`
+      : `بوابة الإشراف والمراجعة المركزية لموسوعة ${siteName}.`;
     const canonical = getAbsoluteUrl('/admin');
 
     document.title = title;
@@ -118,7 +138,7 @@ export function applySeoMetadata(
     upsertCanonicalLink(canonical);
     upsertMetaTag('property', 'og:type', 'website');
     upsertMetaTag('property', 'og:site_name', siteName);
-    upsertMetaTag('property', 'og:locale', 'ar_IQ');
+    upsertMetaTag('property', 'og:locale', ogLocale);
     upsertMetaTag('property', 'og:title', title);
     upsertMetaTag('property', 'og:description', description);
     upsertMetaTag('property', 'og:url', canonical);
@@ -131,10 +151,189 @@ export function applySeoMetadata(
 
   upsertMetaTag('name', 'robots', 'index, follow');
 
-  if (descriptor.kind === 'home') {
-    const title = `${siteName} — الموسوعة التوثيقية الحرة للأكراد الفيليين`;
+  if (descriptor.kind === 'about') {
+    const title = isEn
+      ? `About ${siteName} & Editorial Charter`
+      : `عن ${siteName} ومنهجية التوثيق`;
+    const description = isEn
+      ? `Learn about ${siteName}, its bilingual Arabic-English-Feyli mission, editorial verification standards, and nine specialized portals.`
+      : `تعرّف على رسالة ${siteName} ومنهجية التوثيق التحريري والبوابات التسع لحفظ تاريخ وتراث الأكراد الفيليين.`;
+    const canonical = getAbsoluteUrl(getAboutPath());
+
+    document.title = title;
+    upsertMetaTag('name', 'description', description);
+    upsertCanonicalLink(canonical);
+    upsertMetaTag('property', 'og:type', 'website');
+    upsertMetaTag('property', 'og:site_name', siteName);
+    upsertMetaTag('property', 'og:locale', ogLocale);
+    upsertMetaTag('property', 'og:title', title);
+    upsertMetaTag('property', 'og:description', description);
+    upsertMetaTag('property', 'og:url', canonical);
+    upsertMetaTag('property', 'og:image', defaultImage);
+    upsertMetaTag('name', 'twitter:card', 'summary_large_image');
+    upsertMetaTag('name', 'twitter:title', title);
+    upsertMetaTag('name', 'twitter:description', description);
+    upsertMetaTag('name', 'twitter:image', defaultImage);
+    return;
+  }
+
+  if (descriptor.kind === 'not-found') {
+    const title = isEn ? `Page Not Found (404) — ${siteName}` : `الصفحة غير موجودة (404) — ${siteName}`;
+    const description = isEn
+      ? `The requested page (${descriptor.path}) could not be found in ${siteName}.`
+      : `تعذّر العثور على الصفحة المطلوبة (${descriptor.path}) في ${siteName}.`;
+    document.title = title;
+    upsertMetaTag('name', 'description', description);
+    upsertMetaTag('name', 'robots', 'noindex, follow');
+    upsertMetaTag('property', 'og:type', 'website');
+    upsertMetaTag('property', 'og:site_name', siteName);
+    upsertMetaTag('property', 'og:locale', ogLocale);
+    upsertMetaTag('property', 'og:title', title);
+    upsertMetaTag('property', 'og:description', description);
+    return;
+  }
+
+  if (descriptor.kind === 'search') {
+    const q = descriptor.query?.trim();
+    const title = isEn
+      ? q
+        ? `Search: "${q}" — ${siteName}`
+        : `Advanced Search — ${siteName}`
+      : q
+        ? `نتائج البحث: «${q}» — ${siteName}`
+        : `البحث المتقدم — ${siteName}`;
+    const description = isEn
+      ? `Search documented articles, biographies, historic cities, tribes, decrees, and the Feyli dictionary in ${siteName}.`
+      : `ابحث في جميع المقالات والتراجم والمدن والعشائر والوثائق والقاموس الفيلي في موسوعة ${siteName}.`;
+    const canonical = getAbsoluteUrl(getSearchPath());
+    document.title = title;
+    upsertMetaTag('name', 'description', description);
+    upsertCanonicalLink(canonical);
+    upsertMetaTag('property', 'og:type', 'website');
+    upsertMetaTag('property', 'og:site_name', siteName);
+    upsertMetaTag('property', 'og:locale', ogLocale);
+    upsertMetaTag('property', 'og:title', title);
+    upsertMetaTag('property', 'og:description', description);
+    upsertMetaTag('property', 'og:url', canonical);
+    return;
+  }
+
+  if (descriptor.kind === 'legal') {
+    const title = isEn
+      ? `Privacy Policy, Terms & CC BY-SA 4.0 License — ${siteName}`
+      : `سياسة الخصوصية وشروط الاستخدام ورخصة المحتوى — ${siteName}`;
+    const description = isEn
+      ? `Read the privacy policy, terms of use, editorial standards, and CC BY-SA 4.0 open content license for ${siteName}.`
+      : `اطلع على سياسة الخصوصية وشروط الاستخدام ومنهجية التوثيق ورخصة المشاع الإبداعي CC BY-SA 4.0 لموسوعة ${siteName}.`;
+    const canonical = getAbsoluteUrl(getLegalPath());
+    document.title = title;
+    upsertMetaTag('name', 'description', description);
+    upsertCanonicalLink(canonical);
+    upsertMetaTag('property', 'og:type', 'website');
+    upsertMetaTag('property', 'og:site_name', siteName);
+    upsertMetaTag('property', 'og:locale', ogLocale);
+    upsertMetaTag('property', 'og:title', title);
+    upsertMetaTag('property', 'og:description', description);
+    upsertMetaTag('property', 'og:url', canonical);
+    return;
+  }
+
+  if (descriptor.kind === 'contributions') {
+    const title = isEn ? `My Contributions — ${siteName}` : `سجل مساهماتي — ${siteName}`;
+    const description = isEn
+      ? `Track your submitted edits, new article proposals, and editorial review updates on ${siteName}.`
+      : `تابع حالة تعديلاتك ومقترحاتك التحريرية في موسوعة ${siteName}.`;
+    const canonical = getAbsoluteUrl(getContributionsPath());
+    document.title = title;
+    upsertMetaTag('name', 'description', description);
+    upsertMetaTag('name', 'robots', 'noindex, follow');
+    upsertCanonicalLink(canonical);
+    upsertMetaTag('property', 'og:type', 'website');
+    upsertMetaTag('property', 'og:site_name', siteName);
+    upsertMetaTag('property', 'og:locale', ogLocale);
+    upsertMetaTag('property', 'og:title', title);
+    upsertMetaTag('property', 'og:description', description);
+    upsertMetaTag('property', 'og:url', canonical);
+    return;
+  }
+
+  if (descriptor.kind === 'sitemap') {
+    const title = isEn
+      ? `Dynamic Sitemap & Encyclopedia Index — ${siteName}`
+      : `خريطة الموقع وفهرس الأرشفة (Sitemap) — ${siteName}`;
     const description = truncateMeta(
-      `${siteName}: ${settings.siteSubtitle}. تصفح ${descriptor.articles.length} مقالة موثقة في ${WIKI_PORTALS.length} بوابات تشمل الشخصيات والعشائر والمدن والفنون والتاريخ.`
+      isEn
+        ? `Complete live sitemap indexing ${descriptor.articles.length} documented articles and ${WIKI_PORTALS.length} thematic portals on ${siteName}, automatically updated for search engines.`
+        : `خريطة موقع ديناميكية تفهرس تلقائياً ${descriptor.articles.length} مقالة موثقة و${WIKI_PORTALS.length} بوابات في موسوعة ${siteName} لتسهيل أرشفة محركات البحث.`
+    );
+    const canonical = getAbsoluteUrl(getSitemapPath());
+
+    document.title = title;
+    upsertMetaTag('name', 'description', description);
+    upsertMetaTag('name', 'robots', 'noindex, nofollow');
+    upsertCanonicalLink(canonical);
+    upsertMetaTag('property', 'og:type', 'website');
+    upsertMetaTag('property', 'og:site_name', siteName);
+    upsertMetaTag('property', 'og:locale', ogLocale);
+    upsertMetaTag('property', 'og:title', title);
+    upsertMetaTag('property', 'og:description', description);
+    upsertMetaTag('property', 'og:url', canonical);
+    upsertMetaTag('property', 'og:image', defaultImage);
+    upsertMetaTag('name', 'twitter:card', 'summary_large_image');
+    upsertMetaTag('name', 'twitter:title', title);
+    upsertMetaTag('name', 'twitter:description', description);
+    upsertMetaTag('name', 'twitter:image', defaultImage);
+
+    upsertJsonLd({
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'CollectionPage',
+          name: title,
+          description,
+          url: canonical,
+          inLanguage: lang,
+          mainEntity: {
+            '@type': 'ItemList',
+            numberOfItems: descriptor.articles.length,
+            itemListElement: descriptor.articles.slice(0, 100).map((art, idx) => ({
+              '@type': 'ListItem',
+              position: idx + 1,
+              name: getLocalizedArticle(art, lang).name,
+              url: getAbsoluteUrl(getArticlePath(art.id))
+            }))
+          }
+        },
+        {
+          '@type': 'BreadcrumbList',
+          itemListElement: [
+            {
+              '@type': 'ListItem',
+              position: 1,
+              name: siteName,
+              item: getAbsoluteUrl(getHomePath())
+            },
+            {
+              '@type': 'ListItem',
+              position: 2,
+              name: isEn ? 'Dynamic Sitemap' : 'خريطة الموقع',
+              item: canonical
+            }
+          ]
+        }
+      ]
+    });
+    return;
+  }
+
+  if (descriptor.kind === 'home') {
+    const title = isEn
+      ? `${siteName} — ${brand.subtitle}`
+      : `${siteName} — الموسوعة التوثيقية الحرة للأكراد الفيليين`;
+    const description = truncateMeta(
+      isEn
+        ? `${siteName}: ${brand.subtitle}. Explore ${descriptor.articles.length} documented articles across ${WIKI_PORTALS.length} portals covering history, personalities, cities, tribes, decrees, martyrs, media, timeline, and the Feyli dictionary.`
+        : `${siteName}: ${settings.siteSubtitle}. تصفح ${descriptor.articles.length} مقالة موثقة في ${WIKI_PORTALS.length} بوابات تشمل المقالات والأعلام والمدن والعشائر والوثائق والشهداء والوسائط والخط الزمني والقاموس.`
     );
     const canonical = getAbsoluteUrl(getHomePath());
 
@@ -143,7 +342,7 @@ export function applySeoMetadata(
     upsertCanonicalLink(canonical);
     upsertMetaTag('property', 'og:type', 'website');
     upsertMetaTag('property', 'og:site_name', siteName);
-    upsertMetaTag('property', 'og:locale', 'ar_IQ');
+    upsertMetaTag('property', 'og:locale', ogLocale);
     upsertMetaTag('property', 'og:title', title);
     upsertMetaTag('property', 'og:description', description);
     upsertMetaTag('property', 'og:url', canonical);
@@ -159,16 +358,16 @@ export function applySeoMetadata(
         {
           '@type': 'WebSite',
           name: siteName,
-          alternateName: settings.siteSubtitle,
+          alternateName: brand.subtitle,
           url: canonical,
-          inLanguage: 'ar',
+          inLanguage: lang,
           description
         },
         {
           '@type': 'CollectionPage',
           name: title,
           url: canonical,
-          inLanguage: 'ar',
+          inLanguage: lang,
           description,
           mainEntity: {
             '@type': 'ItemList',
@@ -176,7 +375,7 @@ export function applySeoMetadata(
             itemListElement: WIKI_PORTALS.map((portal, idx) => ({
               '@type': 'ListItem',
               position: idx + 1,
-              name: `بوابة ${portal.shortLabel}`,
+              name: isEn ? translatePortalLabel(portal.id, 'en') : `بوابة ${portal.shortLabel}`,
               url: getAbsoluteUrl(getPortalPath(portal.id))
             }))
           }
@@ -188,11 +387,12 @@ export function applySeoMetadata(
 
   if (descriptor.kind === 'article') {
     const { article } = descriptor;
+    const localized = getLocalizedArticle(article, lang);
     const articleType = inferArticleType(article);
-    const title = `${article.name} — ${siteName}`;
-    const plainSummary = stripWikitext(article.summary);
+    const title = `${localized.name} — ${siteName}`;
+    const plainSummary = stripWikitext(localized.summary);
     const description = truncateMeta(
-      `${article.subtitle ? `${article.subtitle}. ` : ''}${plainSummary}`
+      `${localized.subtitle ? `${localized.subtitle}. ` : ''}${plainSummary}`
     );
     const canonical = getAbsoluteUrl(getArticlePath(article.id, 'read'));
     const portalUrl = getAbsoluteUrl(getPortalPath(article.portal));
@@ -214,7 +414,7 @@ export function applySeoMetadata(
     upsertCanonicalLink(canonical);
     upsertMetaTag('property', 'og:type', 'article');
     upsertMetaTag('property', 'og:site_name', siteName);
-    upsertMetaTag('property', 'og:locale', 'ar_IQ');
+    upsertMetaTag('property', 'og:locale', ogLocale);
     upsertMetaTag('property', 'og:title', title);
     upsertMetaTag('property', 'og:description', description);
     upsertMetaTag('property', 'og:url', canonical);
@@ -230,10 +430,10 @@ export function applySeoMetadata(
 
     const articleSchema: Record<string, unknown> = {
       '@type': 'Article',
-      headline: article.name,
-      alternativeHeadline: article.subtitle || undefined,
+      headline: localized.name,
+      alternativeHeadline: localized.subtitle || undefined,
       description,
-      inLanguage: 'ar',
+      inLanguage: lang,
       url: canonical,
       mainEntityOfPage: canonical,
       image: ogImage,
@@ -484,7 +684,7 @@ export function applySeoMetadata(
   upsertCanonicalLink(canonical);
   upsertMetaTag('property', 'og:type', 'website');
   upsertMetaTag('property', 'og:site_name', siteName);
-  upsertMetaTag('property', 'og:locale', 'ar_IQ');
+  upsertMetaTag('property', 'og:locale', ogLocale);
   upsertMetaTag('property', 'og:title', title);
   upsertMetaTag('property', 'og:description', description);
   upsertMetaTag('property', 'og:url', canonical);
@@ -502,7 +702,7 @@ export function applySeoMetadata(
         name: title,
         description,
         url: canonical,
-        inLanguage: 'ar',
+        inLanguage: lang,
         mainEntity: {
           '@type': 'ItemList',
           numberOfItems: filteredArticles.length,

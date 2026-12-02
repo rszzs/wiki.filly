@@ -9,13 +9,20 @@ import {
   Download,
   ExternalLink,
   FilePlus2,
+  Film,
+  FolderTree,
   GitPullRequest,
+  Image as ImageIcon,
   Lock,
+  MapPin,
+  Network,
   Plus,
+  Quote,
   RotateCcw,
   Settings,
   ShieldCheck,
   SlidersHorizontal,
+  Sparkles,
   Sprout,
   Trash2,
   Upload,
@@ -25,30 +32,54 @@ import {
   XCircle
 } from 'lucide-react';
 import {
+  AccentTone,
   Article,
   ArticleMetricRecord,
+  ArticleSnapshot,
+  HeritageQuote,
+  HeritageQuoteTheme,
+  MEDIA_SUBCATEGORIES,
+  MediaGalleryItem,
+  MediaSubcategory,
+  MediaType,
   MemberAccount,
   PendingRevision,
+  PortalTaxonomyRecord,
   ProtectionLevel,
   SystemSettings,
+  TaxonomyCategoryKind,
   WIKI_PORTALS,
+  WikiPortal,
   evaluateArticleStubStatus
 } from '../types/encyclopedia';
 import { buildDiffComparison } from '../utils/diff';
-import { sanitizeImageUrl } from '../utils/storage';
+import { isPlacePortalArticle, resolvePlaceGeoProfile } from '../utils/placeGeoClassifier';
+import { extractYoutubeId, sanitizeImageUrl, validateMediaUrl } from '../utils/storage';
+import { AdminAiArticleAgentPanel } from './AdminAiArticleAgentPanel';
 import { AdminAnalyticsPanel } from './AdminAnalyticsPanel';
+import { AdminPortalTaxonomyPanel } from './AdminPortalTaxonomyPanel';
+import { AdminQuotesPanel } from './AdminQuotesPanel';
+import { ArticleViewsChart } from './ArticleViewsChart';
 import { PortraitMedallion, SmartExternalImage } from './PortraitMedallion';
+import { SitemapView } from './SitemapView';
 
 type AdminSection =
   | 'overview'
+  | 'ai-agent'
   | 'contributions'
+  | 'taxonomy'
   | 'pages'
+  | 'media'
+  | 'quotes'
+  | 'sitemap'
   | 'accounts'
   | 'settings';
 
 interface DashboardViewProps {
   articles: Article[];
   articleMetrics: Record<string, ArticleMetricRecord>;
+  heritageQuotes: HeritageQuote[];
+  portalTaxonomy: Partial<Record<WikiPortal, PortalTaxonomyRecord>>;
   pendingRevisions: PendingRevision[];
   reviewLog: PendingRevision[];
   members: MemberAccount[];
@@ -72,9 +103,51 @@ interface DashboardViewProps {
   onApproveRevision: (revisionId: string) => void;
   onRejectRevision: (revisionId: string, reason: string) => void;
   onUpdateSettings: (next: SystemSettings) => void;
+  onSaveHeritageQuote: (payload: {
+    id?: string;
+    text: string;
+    originalText: string;
+    author: string;
+    source: string;
+    theme: HeritageQuoteTheme;
+    isActive: boolean;
+    isPinned: boolean;
+    scheduledDate: string;
+  }) => Promise<void> | void;
+  onPinHeritageQuote: (quoteId: string, pin: boolean) => Promise<void> | void;
+  onToggleHeritageQuoteActive: (quoteId: string, isActive: boolean) => Promise<void> | void;
+  onDeleteHeritageQuote: (quoteId: string) => Promise<void> | void;
+  onLinkCategoryToPortal: (payload: {
+    portal: WikiPortal;
+    categoryName: string;
+    categoryKind: TaxonomyCategoryKind;
+    alsoSyncArticles: boolean;
+  }) => Promise<void> | void;
+  onUnlinkCategoryFromPortal: (payload: {
+    portal: WikiPortal;
+    categoryName: string;
+    categoryKind: TaxonomyCategoryKind;
+  }) => Promise<void> | void;
   onExportJson: () => void;
   onImportJson: (rawText: string) => void;
   onResetDefaults: () => void;
+  mediaGalleryItems?: MediaGalleryItem[];
+  onSaveMediaItem?: (item: Omit<MediaGalleryItem, 'id'> & { id?: string }) => Promise<void> | void;
+  onDeleteMediaItem?: (mediaId: string) => Promise<void> | void;
+  getAuthToken: () => Promise<string | null>;
+  onPublishGeneratedArticle: (payload: {
+    snapshot: ArticleSnapshot;
+    author: string;
+    accentTone: AccentTone;
+    designatedApprovers: string[];
+    protectionLevel: ProtectionLevel;
+    publishDirectly: boolean;
+  }) => Promise<void> | void;
+  onOpenDirectoryFromAdmin?: () => void;
+  onOpenSearchFromAdmin?: () => void;
+  onNavigateAboutFromAdmin?: () => void;
+  onNavigateLegalFromAdmin?: () => void;
+  onSelectPortalFromAdmin?: (portal: WikiPortal) => void;
 }
 
 const PROTECTION_LABELS: Record<ProtectionLevel, string> = {
@@ -86,6 +159,8 @@ const PROTECTION_LABELS: Record<ProtectionLevel, string> = {
 export function DashboardView({
   articles,
   articleMetrics,
+  heritageQuotes,
+  portalTaxonomy,
   pendingRevisions,
   reviewLog,
   members,
@@ -105,9 +180,25 @@ export function DashboardView({
   onApproveRevision,
   onRejectRevision,
   onUpdateSettings,
+  onSaveHeritageQuote,
+  onPinHeritageQuote,
+  onToggleHeritageQuoteActive,
+  onDeleteHeritageQuote,
+  onLinkCategoryToPortal,
+  onUnlinkCategoryFromPortal,
   onExportJson,
   onImportJson,
-  onResetDefaults
+  onResetDefaults,
+  mediaGalleryItems = [],
+  onSaveMediaItem,
+  onDeleteMediaItem,
+  getAuthToken,
+  onPublishGeneratedArticle,
+  onOpenDirectoryFromAdmin,
+  onOpenSearchFromAdmin,
+  onNavigateAboutFromAdmin,
+  onNavigateLegalFromAdmin,
+  onSelectPortalFromAdmin
 }: DashboardViewProps) {
   const [activeSection, setActiveSection] = useState<AdminSection>('overview');
   const [selectedRevisionId, setSelectedRevisionId] = useState<string | null>(
@@ -115,9 +206,24 @@ export function DashboardView({
   );
   const [portalFilter, setPortalFilter] = useState<string>('الكل');
   const [stubFilter, setStubFilter] = useState<'all' | 'stub' | 'complete'>('all');
+  const [selectedChartArticleId, setSelectedChartArticleId] = useState<string>(
+    articles[0]?.id ?? ''
+  );
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
   const [reasonError, setReasonError] = useState('');
+
+  const selectedChartArticle = useMemo(() => {
+    if (articles.length === 0) return null;
+    const found = articles.find((a) => a.id === selectedChartArticleId);
+    if (found) return found;
+    return (
+      [...articles].sort(
+        (a, b) =>
+          (articleMetrics[b.id]?.totalViews ?? 0) - (articleMetrics[a.id]?.totalViews ?? 0)
+      )[0] ?? articles[0]
+    );
+  }, [articles, selectedChartArticleId, articleMetrics]);
 
   // Account creation form
   const [newAccName, setNewAccName] = useState('');
@@ -129,8 +235,27 @@ export function DashboardView({
   const [confirmReset, setConfirmReset] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Media gallery admin form
+  const [editingMediaId, setEditingMediaId] = useState<string | null>(null);
+  const [mediaTitle, setMediaTitle] = useState('');
+  const [mediaType, setMediaType] = useState<MediaType>('image');
+  const [mediaUrl, setMediaUrl] = useState('');
+  const [mediaSubcategory, setMediaSubcategory] = useState<MediaSubcategory>(
+    'صور تاريخية ووثائقية'
+  );
+  const [mediaArticleId, setMediaArticleId] = useState('');
+  const [mediaSource, setMediaSource] = useState('');
+  const [mediaDate, setMediaDate] = useState('');
+  const [mediaDesc, setMediaDesc] = useState('');
+  const [mediaError, setMediaError] = useState('');
+
   const figuresCount = useMemo(
-    () => articles.filter((a) => a.portal === 'شخصيات وأعلام').length,
+    () => articles.filter((a) => a.portal === 'الشخصيات والأعلام').length,
+    [articles]
+  );
+
+  const martyrsCount = useMemo(
+    () => articles.filter((a) => a.portal === 'بوابة الشهداء').length,
     [articles]
   );
 
@@ -322,6 +447,30 @@ export function DashboardView({
 
             <button
               type="button"
+              onClick={() => setActiveSection('ai-agent')}
+              className={`w-full text-right px-3 py-2.5 rounded flex items-center justify-between gap-2 transition cursor-pointer ${
+                activeSection === 'ai-agent'
+                  ? 'bg-[#1a365d] text-white font-bold shadow-xs'
+                  : 'text-[#1a365d] bg-[#eaf3ff]/70 hover:bg-[#eaf3ff] border border-[#c8d8f5] font-semibold'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4" aria-hidden="true" />
+                <span>وكيل التوليد الذكي</span>
+              </span>
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded-xs font-bold ${
+                  activeSection === 'ai-agent'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-[#3366cc] text-white'
+                }`}
+              >
+                AI
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveSection('contributions')}
               className={`w-full text-right px-3 py-2.5 rounded flex items-center justify-between gap-2 transition cursor-pointer ${
                 activeSection === 'contributions'
@@ -335,7 +484,7 @@ export function DashboardView({
               </span>
               {pendingRevisions.length > 0 && (
                 <span
-                  className={`font-mono-tabular px-1.5 py-0.5 rounded-full text-[11px] ${
+                  className={`font-mono-tabular px-1.5 py-0.5 rounded-xs text-[11px] ${
                     activeSection === 'contributions'
                       ? 'bg-white/20 text-white'
                       : 'bg-amber-100 text-amber-900 font-bold'
@@ -344,6 +493,24 @@ export function DashboardView({
                   {pendingRevisions.length}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSection('taxonomy')}
+              className={`w-full text-right px-3 py-2.5 rounded flex items-center justify-between gap-2 transition cursor-pointer ${
+                activeSection === 'taxonomy'
+                  ? 'bg-[#3366cc] text-white font-bold'
+                  : 'text-[#202122] hover:bg-[#f8f9fa]'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <FolderTree className="w-4 h-4" aria-hidden="true" />
+                <span>البوابات والتصنيفات</span>
+              </span>
+              <span className="font-mono-tabular text-[11px] opacity-80">
+                {WIKI_PORTALS.length}
+              </span>
             </button>
 
             <button
@@ -384,13 +551,67 @@ export function DashboardView({
                 <span>مقالات البذرة</span>
               </span>
               <span
-                className={`font-mono-tabular px-1.5 py-0.5 rounded-full text-[11px] ${
+                className={`font-mono-tabular px-1.5 py-0.5 rounded-xs text-[11px] ${
                   activeSection === 'pages' && stubFilter === 'stub'
                     ? 'bg-white/20 text-white'
                     : 'bg-amber-200/80 text-amber-950 font-bold'
                 }`}
               >
                 {stubArticlesCount}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSection('media')}
+              className={`w-full text-right px-3 py-2.5 rounded flex items-center justify-between gap-2 transition cursor-pointer ${
+                activeSection === 'media'
+                  ? 'bg-[#3366cc] text-white font-bold'
+                  : 'text-[#202122] hover:bg-[#f8f9fa]'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Film className="w-4 h-4" aria-hidden="true" />
+                <span>الفيديو والصور</span>
+              </span>
+              <span className="font-mono-tabular text-[11px] opacity-80">
+                {mediaGalleryItems.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSection('quotes')}
+              className={`w-full text-right px-3 py-2.5 rounded flex items-center justify-between gap-2 transition cursor-pointer ${
+                activeSection === 'quotes'
+                  ? 'bg-[#3366cc] text-white font-bold'
+                  : 'text-[#202122] hover:bg-[#f8f9fa]'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Quote className="w-4 h-4" aria-hidden="true" />
+                <span>اقتباس اليوم</span>
+              </span>
+              <span className="font-mono-tabular text-[11px] opacity-80">
+                {heritageQuotes.length}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSection('sitemap')}
+              className={`w-full text-right px-3 py-2.5 rounded flex items-center justify-between gap-2 transition cursor-pointer ${
+                activeSection === 'sitemap'
+                  ? 'bg-[#3366cc] text-white font-bold'
+                  : 'text-[#202122] hover:bg-[#f8f9fa]'
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Network className="w-4 h-4" aria-hidden="true" />
+                <span>خريطة الموقع والأرشفة</span>
+              </span>
+              <span className="font-mono-tabular text-[11px] opacity-80">
+                {articles.length}
               </span>
             </button>
 
@@ -449,17 +670,27 @@ export function DashboardView({
           {/* 1. نظرة عامة وإحصائيات الموسوعة */}
           {activeSection === 'overview' && (
             <div className="space-y-6">
-              <div>
-                <h1 className="wiki-title text-3xl font-bold text-[#202122]">
-                  إحصائيات الموسوعة والنشاط العام
-                </h1>
-                <p className="text-xs text-[#54595d] mt-1">
-                  ملخص فوري لعدد الأعلام والمقالات، المساهمات المعلقة تحت الإشراف، وآخر التعديلات المعتمدة.
-                </p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="wiki-title text-3xl font-bold text-[#202122]">
+                    إحصائيات الموسوعة والنشاط العام
+                  </h1>
+                  <p className="text-xs text-[#54595d] mt-1">
+                    ملخص فوري لعدد الأعلام والمقالات، المساهمات المعلقة تحت الإشراف، وآخر التعديلات المعتمدة.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveSection('ai-agent')}
+                  className="px-4 py-2 bg-[#1a365d] hover:bg-[#2a4b8d] text-white text-xs font-bold rounded flex items-center gap-2 shadow-xs cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" aria-hidden="true" />
+                  <span>فتح وكيل توليد المقالات والرادار الذكي</span>
+                </button>
               </div>
 
               {/* بطاقات الإحصائيات */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
                 <div className="bg-white border border-[#a2a9b1] rounded p-4">
                   <div className="text-xs text-[#54595d]">عدد الأعلام والمقالات</div>
                   <div className="font-mono-tabular text-3xl font-bold text-[#202122] mt-1">
@@ -468,6 +699,22 @@ export function DashboardView({
                   <div className="text-[11px] text-[#3366cc] mt-1">
                     منها {figuresCount} شخصية وعلم فيلي
                   </div>
+                </div>
+
+                <div className="bg-white border border-[#a2a9b1] rounded p-4">
+                  <div className="text-xs text-[#54595d]">بوابة الشهداء والوسائط</div>
+                  <div className="font-mono-tabular text-3xl font-bold text-[#ba0000] mt-1">
+                    {martyrsCount}
+                    <span className="text-sm font-normal text-[#54595d] mx-1">/</span>
+                    <span className="text-[#3366cc]">{mediaGalleryItems.length}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSection('media')}
+                    className="text-[11px] text-[#3366cc] font-semibold hover:underline mt-1 cursor-pointer"
+                  >
+                    إدارة معرض الفيديو والصور ←
+                  </button>
                 </div>
 
                 <div className="bg-[#fef9e7] border border-[#e2c98d] rounded p-4">
@@ -535,6 +782,64 @@ export function DashboardView({
                 onOpenArticle={onOpenArticle}
               />
 
+              {/* رسم بياني للمشاهدات اليومية لكل مقالة خلال آخر 7 أيام (حصرياً في لوحة التحكم) */}
+              {selectedChartArticle && (
+                <div className="space-y-2.5">
+                  <div className="bg-white border border-[#a2a9b1] rounded px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-0.5">
+                      <div className="text-xs font-bold text-[#202122] flex items-center gap-1.5">
+                        <BarChart3 className="w-4 h-4 text-[#3366cc]" aria-hidden="true" />
+                        <span>فحص مشاهدات مقالة محددة خلال آخر 7 أيام</span>
+                      </div>
+                      <p className="text-[11px] text-[#54595d]">
+                        اختر أي مقالة من الموسوعة لمتابعة اتجاه مشاهداتها اليومية وفتح معاينتها الإدارية.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <select
+                        aria-label="اختيار المقالة لعرض إحصائيات آخر 7 أيام"
+                        value={selectedChartArticle.id}
+                        onChange={(e) => setSelectedChartArticleId(e.target.value)}
+                        className="px-3 py-1.5 bg-[#f8f9fa] border border-[#a2a9b1] rounded text-xs font-semibold text-[#202122] min-w-[220px]"
+                      >
+                        {articles.map((art) => (
+                          <option key={art.id} value={art.id}>
+                            {art.name} ({art.portal})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => onOpenArticle(selectedChartArticle.id)}
+                        className="px-3 py-1.5 bg-white hover:bg-[#eaf3ff] border border-[#a2a9b1] text-[#3366cc] text-xs font-bold rounded inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>معاينة المقالة والوسم السريع</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <ArticleViewsChart
+                    articleId={selectedChartArticle.id}
+                    articleName={selectedChartArticle.name}
+                    metric={articleMetrics[selectedChartArticle.id] ?? null}
+                  />
+                </div>
+              )}
+
+              {/* جدولا البوابات والتصنيفات المتجاوران مع السحب والإفلات لربط العناصر */}
+              <AdminPortalTaxonomyPanel
+                articles={articles}
+                portalTaxonomy={portalTaxonomy}
+                onLinkCategoryToPortal={onLinkCategoryToPortal}
+                onUnlinkCategoryFromPortal={onUnlinkCategoryFromPortal}
+                onFilterPagesByPortal={(portal) => {
+                  setPortalFilter(portal);
+                  setStubFilter('all');
+                  setActiveSection('pages');
+                }}
+              />
+
               {/* توزيع المقالات على البوابات + آخر التعديلات */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 <section className="lg:col-span-5 bg-white border border-[#a2a9b1] rounded overflow-hidden">
@@ -555,7 +860,7 @@ export function DashboardView({
                               {count} ({pct}%)
                             </span>
                           </div>
-                          <div className="w-full h-2 bg-[#eaecf0] rounded-full overflow-hidden">
+                          <div className="w-full h-2 bg-[#eaecf0] rounded-xs overflow-hidden">
                             <div
                               className="h-full bg-[#3366cc]"
                               style={{ width: `${Math.max(pct, 4)}%` }}
@@ -861,6 +1166,32 @@ export function DashboardView({
             </div>
           )}
 
+          {/* 2.5 إدارة البوابات والتصنيفات الرئيسية والفرعية (سحب وإفلات) */}
+          {activeSection === 'taxonomy' && (
+            <div className="space-y-5">
+              <div>
+                <h1 className="wiki-title text-3xl font-bold text-[#202122]">
+                  إدارة البوابات والتصنيفات
+                </h1>
+                <p className="text-xs text-[#54595d] mt-1">
+                  عرض شامل للبوابات وما يندرج تحتها من تصنيفات رئيسية وفرعية في جدولين متجاورين مع دعم السحب والإفلات المباشر لربط العناصر وحفظها في قاعدة البيانات.
+                </p>
+              </div>
+
+              <AdminPortalTaxonomyPanel
+                articles={articles}
+                portalTaxonomy={portalTaxonomy}
+                onLinkCategoryToPortal={onLinkCategoryToPortal}
+                onUnlinkCategoryFromPortal={onUnlinkCategoryFromPortal}
+                onFilterPagesByPortal={(portal) => {
+                  setPortalFilter(portal);
+                  setStubFilter('all');
+                  setActiveSection('pages');
+                }}
+              />
+            </div>
+          )}
+
           {/* 3. إدارة الصفحات والبوابات */}
           {activeSection === 'pages' && (
             <div className="space-y-5">
@@ -934,7 +1265,7 @@ export function DashboardView({
               </div>
 
               {stubFilter === 'stub' && (
-                <div className="bg-[#fef9e7] border border-[#e2c98d] border-r-4 border-r-[#ac6600] rounded p-3 text-xs text-[#613900] flex flex-wrap items-center justify-between gap-2">
+                <div className="bg-[#fef9e7] border border-[#e2c98d] rounded-xs p-3 text-xs text-[#613900] flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Sprout className="w-4 h-4 text-[#ac6600] shrink-0" aria-hidden="true" />
                     <span>
@@ -975,6 +1306,9 @@ export function DashboardView({
                       filteredPages.map((art) => {
                         const evalInfo =
                           stubEvalMap.get(art.id) ?? evaluateArticleStubStatus(art);
+                        const placeGeo = isPlacePortalArticle(art)
+                          ? resolvePlaceGeoProfile(art)
+                          : null;
                         return (
                           <tr key={art.id} className="hover:bg-[#f8f9fa]">
                             <td className="py-3 px-4">
@@ -987,11 +1321,23 @@ export function DashboardView({
                                   imageUrl={art.imageUrl}
                                   size="sm"
                                 />
-                                <div>
+                                <div className="min-w-0">
                                   <div className="font-editorial text-base font-bold text-[#202122]">
                                     {art.name}
                                   </div>
                                   <div className="text-[11px] text-[#54595d]">{art.field}</div>
+                                  {placeGeo && (
+                                    <div className="text-[10px] text-[#14866d] mt-0.5 flex flex-wrap items-center gap-1">
+                                      <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                      <span>{placeGeo.historicalAdminDivision}</span>
+                                      <span aria-hidden="true" className="text-[#a2a9b1]">
+                                        ·
+                                      </span>
+                                      <span className="text-[#3366cc]">
+                                        {placeGeo.historicalEra}
+                                      </span>
+                                    </div>
+                                  )}
                                 </div>
                               </div>
                             </td>
@@ -1073,6 +1419,359 @@ export function DashboardView({
                 </table>
               </div>
             </div>
+          )}
+
+          {/* 3.4 إدارة معرض الفيديو والصور (بوابة الفيديو والصور) */}
+          {activeSection === 'media' && (
+            <div className="space-y-6">
+              <div>
+                <h1 className="wiki-title text-3xl font-bold text-[#202122]">
+                  إدارة بوابة الفيديو والصور
+                </h1>
+                <p className="text-xs text-[#54595d] mt-1">
+                  إضافة وتعديل وحذف الصور التاريخية ومقاطع الفيديو والتقارير الوثائقية المرتبطة بمقالات الموسوعة عبر رابط مباشر أو رابط يوتيوب.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+                <section className="lg:col-span-5 bg-white border border-[#a2a9b1] rounded p-4 space-y-3 text-xs">
+                  <div className="font-bold text-sm text-[#202122] border-b border-[#eaecf0] pb-2 flex items-center justify-between">
+                    <span>
+                      {editingMediaId ? 'تعديل مادة وسائطية' : 'إضافة صورة أو فيديو جديد'}
+                    </span>
+                    {editingMediaId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingMediaId(null);
+                          setMediaTitle('');
+                          setMediaUrl('');
+                          setMediaDesc('');
+                          setMediaSource('');
+                          setMediaDate('');
+                          setMediaArticleId('');
+                          setMediaError('');
+                        }}
+                        className="text-[11px] text-[#54595d] hover:underline cursor-pointer"
+                      >
+                        إلغاء التعديل
+                      </button>
+                    )}
+                  </div>
+
+                  {mediaError && (
+                    <div className="p-2.5 bg-red-50 border border-red-200 text-[#d33] rounded">
+                      {mediaError}
+                    </div>
+                  )}
+
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      if (!onSaveMediaItem) return;
+                      if (mediaTitle.trim().length < 2) {
+                        setMediaError('يرجى إدخال عنوان المادة الصورية أو المرئية.');
+                        return;
+                      }
+                      const urlCheck = validateMediaUrl(mediaUrl, mediaType);
+                      if (!urlCheck.valid || !urlCheck.sanitized) {
+                        setMediaError(urlCheck.error ?? 'يرجى إدخال رابط صورة أو فيديو صحيح.');
+                        return;
+                      }
+                      setMediaError('');
+                      const ytId = mediaType === 'video' ? extractYoutubeId(urlCheck.sanitized) : null;
+                      await onSaveMediaItem({
+                        ...(editingMediaId ? { id: editingMediaId } : {}),
+                        title: mediaTitle.trim(),
+                        description: mediaDesc.trim() || mediaTitle.trim(),
+                        mediaType,
+                        url: urlCheck.sanitized,
+                        ...(ytId
+                          ? { thumbnailUrl: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg` }
+                          : mediaType === 'image'
+                            ? { thumbnailUrl: urlCheck.sanitized }
+                            : {}),
+                        subcategory: mediaSubcategory,
+                        ...(mediaArticleId ? { articleId: mediaArticleId } : {}),
+                        sourceLabel: mediaSource.trim() || 'أرشيف ويكي فيلي',
+                        displayDate: mediaDate.trim() || new Date().toISOString().slice(0, 10),
+                        createdBy: activeMemberName
+                      });
+                      setEditingMediaId(null);
+                      setMediaTitle('');
+                      setMediaUrl('');
+                      setMediaDesc('');
+                      setMediaSource('');
+                      setMediaDate('');
+                      setMediaArticleId('');
+                    }}
+                    className="space-y-3"
+                  >
+                    <div>
+                      <span className="block font-semibold mb-1">نوع المادة</span>
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setMediaType('image')}
+                          className={`py-2 px-3 rounded border font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                            mediaType === 'image'
+                              ? 'bg-[#eaf3ff] border-[#3366cc] text-[#2a4b8d]'
+                              : 'bg-white border-[#a2a9b1] text-[#54595d]'
+                          }`}
+                        >
+                          <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>صورة أرشيفية</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMediaType('video')}
+                          className={`py-2 px-3 rounded border font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                            mediaType === 'video'
+                              ? 'bg-[#eaf3ff] border-[#3366cc] text-[#2a4b8d]'
+                              : 'bg-white border-[#a2a9b1] text-[#54595d]'
+                          }`}
+                        >
+                          <Film className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>مقطع فيديو</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="adm-media-title" className="block font-semibold mb-1">
+                        العنوان *
+                      </label>
+                      <input
+                        id="adm-media-title"
+                        type="text"
+                        required
+                        value={mediaTitle}
+                        onChange={(e) => setMediaTitle(e.target.value)}
+                        placeholder="مثال: خانقين التاريخية — جسر الوند القديم"
+                        className="w-full p-2 border border-[#a2a9b1] rounded"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="adm-media-url" className="block font-semibold mb-1">
+                        {mediaType === 'video'
+                          ? 'رابط الفيديو (YouTube أو MP4) *'
+                          : 'رابط الصورة المباشر أو Google Drive / أصل محلي *'}
+                      </label>
+                      <input
+                        id="adm-media-url"
+                        type="text"
+                        dir="ltr"
+                        required
+                        value={mediaUrl}
+                        onChange={(e) => {
+                          setMediaUrl(e.target.value);
+                          if (mediaError) setMediaError('');
+                        }}
+                        placeholder={
+                          mediaType === 'video'
+                            ? 'https://www.youtube.com/watch?v=...'
+                            : 'https://example.com/photo.jpg أو /assets/media/...'
+                        }
+                        className="w-full p-2 border border-[#a2a9b1] rounded"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label htmlFor="adm-media-sub" className="block font-semibold mb-1">
+                          التصنيف الفرعي
+                        </label>
+                        <select
+                          id="adm-media-sub"
+                          value={mediaSubcategory}
+                          onChange={(e) => setMediaSubcategory(e.target.value as MediaSubcategory)}
+                          className="w-full p-2 bg-white border border-[#a2a9b1] rounded"
+                        >
+                          {MEDIA_SUBCATEGORIES.map((sub) => (
+                            <option key={sub} value={sub}>
+                              {sub}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label htmlFor="adm-media-art" className="block font-semibold mb-1">
+                          المقالة المرتبطة (اختياري)
+                        </label>
+                        <select
+                          id="adm-media-art"
+                          value={mediaArticleId}
+                          onChange={(e) => setMediaArticleId(e.target.value)}
+                          className="w-full p-2 bg-white border border-[#a2a9b1] rounded"
+                        >
+                          <option value="">بدون ربط محدد</option>
+                          {articles.map((art) => (
+                            <option key={art.id} value={art.id}>
+                              {art.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label htmlFor="adm-media-src" className="block font-semibold mb-1">
+                          المصدر / الأرشيف
+                        </label>
+                        <input
+                          id="adm-media-src"
+                          type="text"
+                          value={mediaSource}
+                          onChange={(e) => setMediaSource(e.target.value)}
+                          placeholder="أرشيف ويكي فيلي"
+                          className="w-full p-2 border border-[#a2a9b1] rounded"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="adm-media-date" className="block font-semibold mb-1">
+                          تاريخ / حقبة المادة
+                        </label>
+                        <input
+                          id="adm-media-date"
+                          type="text"
+                          value={mediaDate}
+                          onChange={(e) => setMediaDate(e.target.value)}
+                          placeholder="مثال: سبعينيات القرن العشرين"
+                          className="w-full p-2 border border-[#a2a9b1] rounded"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label htmlFor="adm-media-desc" className="block font-semibold mb-1">
+                        الوصف التوثيقي
+                      </label>
+                      <textarea
+                        id="adm-media-desc"
+                        rows={2}
+                        value={mediaDesc}
+                        onChange={(e) => setMediaDesc(e.target.value)}
+                        placeholder="شرح تاريخي أو توثيقي مختصر للصورة أو الفيديو..."
+                        className="w-full p-2 border border-[#a2a9b1] rounded"
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={!onSaveMediaItem}
+                      className="w-full py-2 bg-[#3366cc] hover:bg-[#2a4b8d] disabled:opacity-50 text-white font-bold rounded flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" aria-hidden="true" />
+                      <span>
+                        {editingMediaId ? 'حفظ تعديلات المادة' : 'نشر في بوابة الفيديو والصور'}
+                      </span>
+                    </button>
+                  </form>
+                </section>
+
+                <section className="lg:col-span-7 bg-white border border-[#a2a9b1] rounded overflow-hidden">
+                  <div className="bg-[#f8f9fa] px-4 py-3 border-b border-[#eaecf0] font-bold text-sm flex items-center justify-between">
+                    <span>المواد المسجلة في المعرض ({mediaGalleryItems.length})</span>
+                  </div>
+                  <div className="divide-y divide-[#eaecf0] text-xs max-h-[620px] overflow-y-auto">
+                    {mediaGalleryItems.length === 0 ? (
+                      <div className="p-8 text-center text-[#54595d]">
+                        لا توجد مواد في معرض الفيديو والصور حتى الآن.
+                      </div>
+                    ) : (
+                      mediaGalleryItems.map((item) => (
+                        <div
+                          key={item.id}
+                          className="p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-[#f8f9fa]"
+                        >
+                          <div className="flex items-start gap-3 min-w-0">
+                            <div className="w-16 h-12 rounded-xs border border-[#c8ccd1] bg-[#f8f9fa] overflow-hidden flex items-center justify-center shrink-0">
+                              {item.mediaType === 'image' || item.thumbnailUrl ? (
+                                <SmartExternalImage
+                                  imageUrl={item.thumbnailUrl || item.url}
+                                  alt={item.title}
+                                  className="w-full h-full object-cover block"
+                                  fallback={
+                                    item.mediaType === 'video' ? (
+                                      <Film className="w-5 h-5 text-[#3366cc]" aria-hidden="true" />
+                                    ) : (
+                                      <ImageIcon
+                                        className="w-5 h-5 text-[#54595d]"
+                                        aria-hidden="true"
+                                      />
+                                    )
+                                  }
+                                />
+                              ) : (
+                                <Film className="w-5 h-5 text-[#3366cc]" aria-hidden="true" />
+                              )}
+                            </div>
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="font-bold text-[#202122] truncate">{item.title}</div>
+                              <div className="text-[11px] text-[#54595d]">
+                                {item.mediaType === 'video' ? 'فيديو' : 'صورة'} · {item.subcategory}{' '}
+                                · {item.sourceLabel}
+                              </div>
+                              <div
+                                className="text-[10px] text-[#72777d] font-mono-tabular truncate"
+                                dir="ltr"
+                              >
+                                {item.url}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0 self-end sm:self-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditingMediaId(item.id);
+                                setMediaTitle(item.title);
+                                setMediaType(item.mediaType);
+                                setMediaUrl(item.url);
+                                setMediaSubcategory(item.subcategory);
+                                setMediaArticleId(item.articleId ?? '');
+                                setMediaSource(item.sourceLabel);
+                                setMediaDate(item.displayDate);
+                                setMediaDesc(item.description);
+                                setMediaError('');
+                              }}
+                              className="px-2.5 py-1 bg-white hover:bg-[#eaf3ff] text-[#3366cc] border border-[#a2a9b1] rounded cursor-pointer"
+                            >
+                              تعديل
+                            </button>
+                            {onDeleteMediaItem && (
+                              <button
+                                type="button"
+                                onClick={() => void onDeleteMediaItem(item.id)}
+                                aria-label={`حذف ${item.title}`}
+                                className="p-1.5 text-[#54595d] hover:text-[#d33] cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </section>
+              </div>
+            </div>
+          )}
+
+          {/* 3.5 إدارة اقتباس اليوم من التراث الفيلي */}
+          {activeSection === 'quotes' && (
+            <AdminQuotesPanel
+              quotes={heritageQuotes}
+              activeMemberName={activeMemberName}
+              onSaveQuote={onSaveHeritageQuote}
+              onPinQuote={onPinHeritageQuote}
+              onToggleQuoteActive={onToggleHeritageQuoteActive}
+              onDeleteQuote={onDeleteHeritageQuote}
+            />
           )}
 
           {/* 4. إدارة الحسابات والأعضاء المشرفين */}
@@ -1417,6 +2116,33 @@ export function DashboardView({
                   )}
                 </div>
               </div>
+            </div>
+          )}
+
+          {/* وكيل توليد المقالات والدراسات ورادار المقالات الناقصة والكلمات المفتاحية */}
+          {activeSection === 'ai-agent' && (
+            <AdminAiArticleAgentPanel
+              articles={articles}
+              activeMemberName={activeMemberName}
+              getAuthToken={getAuthToken}
+              onPublishGeneratedArticle={onPublishGeneratedArticle}
+              onOpenArticle={onOpenArticle}
+            />
+          )}
+
+          {/* خريطة الموقع الديناميكية وفهرس الأرشفة (محمية للمشرفين فقط) */}
+          {activeSection === 'sitemap' && (
+            <div className="bg-white border border-[#a2a9b1] rounded p-4 sm:p-6">
+              <SitemapView
+                articles={articles}
+                onNavigateHome={onExitAdmin}
+                onOpenDirectory={() => onOpenDirectoryFromAdmin?.()}
+                onOpenSearch={() => onOpenSearchFromAdmin?.()}
+                onNavigateAbout={() => onNavigateAboutFromAdmin?.()}
+                onNavigateLegal={() => onNavigateLegalFromAdmin?.()}
+                onSelectPortal={(portal) => onSelectPortalFromAdmin?.(portal)}
+                onSelectArticle={onOpenArticle}
+              />
             </div>
           )}
         </main>

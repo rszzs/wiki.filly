@@ -392,3 +392,90 @@ export function buildMonthlyArticleAnalytics(params: {
     portalBreakdown
   };
 }
+
+const ARABIC_WEEKDAYS = [
+  'الأحد',
+  'الإثنين',
+  'الثلاثاء',
+  'الأربعاء',
+  'الخميس',
+  'الجمعة',
+  'السبت'
+];
+
+export interface ArticleSevenDayViewPoint {
+  date: string;
+  shortLabel: string;
+  weekdayLabel: string;
+  axisLabel: string;
+  views: number;
+  interactions: number;
+  isToday: boolean;
+}
+
+export interface ArticleSevenDayViewsSummary {
+  days: ArticleSevenDayViewPoint[];
+  totalViews7d: number;
+  todayViews: number;
+  dailyAverage: number;
+  peakDay: ArticleSevenDayViewPoint | null;
+  allTimeViews: number;
+  lastVisitedAt: string;
+}
+
+export function buildArticleSevenDayViews(
+  metric?: ArticleMetricRecord | null,
+  referenceDateKey?: string
+): ArticleSevenDayViewsSummary {
+  const endDate = referenceDateKey ?? getTodayDateKey();
+  const startDate = addDays(endDate, -6);
+
+  const bucketByDate = new Map<string, ArticleDailyBucket>();
+  if (metric?.dailyBuckets) {
+    for (const b of metric.dailyBuckets) {
+      bucketByDate.set(b.date, b);
+    }
+  }
+
+  const days: ArticleSevenDayViewPoint[] = [];
+  for (let i = 0; i < 7; i += 1) {
+    const date = addDays(startDate, i);
+    const [y, m, d] = date.split('-').map(Number);
+    const utcDate = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+    const weekdayLabel = ARABIC_WEEKDAYS[utcDate.getUTCDay()] ?? '';
+    const shortLabel = formatArabicShortDate(date);
+    const bucket = bucketByDate.get(date);
+    const isToday = date === endDate;
+
+    days.push({
+      date,
+      shortLabel,
+      weekdayLabel,
+      axisLabel: isToday ? 'اليوم' : shortLabel,
+      views: bucket?.views ?? 0,
+      interactions: bucket?.interactions ?? 0,
+      isToday
+    });
+  }
+
+  const totalViews7d = days.reduce((sum, item) => sum + item.views, 0);
+  const todayViews = days[days.length - 1]?.views ?? 0;
+  const dailyAverage = Math.round((totalViews7d / 7) * 10) / 10;
+  const peakDay =
+    days.reduce<ArticleSevenDayViewPoint | null>(
+      (best, cur) => (!best || cur.views > best.views ? cur : best),
+      null
+    );
+  const allTimeViews = Math.max(metric?.totalViews ?? 0, totalViews7d);
+
+  return {
+    days,
+    totalViews7d,
+    todayViews,
+    dailyAverage,
+    peakDay: peakDay && peakDay.views > 0 ? peakDay : null,
+    allTimeViews,
+    lastVisitedAt: metric?.lastVisitedAt ?? ''
+  };
+}
+

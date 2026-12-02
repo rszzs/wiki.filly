@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" dir="rtl">
+  <rect width="800" height="500" fill="#F8F5EE"/>
+  <rect x="24" y="24" width="752" height="452" fill="none" stroke="#C8C1B4" stroke-width="2"/>
+  <rect x="34" y="34" width="732" height="432" fill="none" stroke="#DED8CC" stroke-width="1"/>
+  <path d="M90 360 L90 210 Q150 140 210 210 L210 360 M240 360 L240 190 Q310 115 380 190 L380 360 M410 360 L410 190 Q480 115 550 190 L550 360 M580 360 L580 210 Q640 140 700 210 L700 360" fill="none" stroke="#1E3A8A" stroke-width="2.5" opacity="0.28"/>
+  <line x1="70" y1="360" x2="730" y2="360" stroke="#78350F" stroke-width="2" opacity="0.45"/>
+  <text x="400" y="105" text-anchor="middle" font-family="serif" font-size="22" fill="#78350F" font-weight="bold">الأرشيف التوثيقي — ويكي فيلي</text>
+  <text x="400" y="255" text-anchor="middle" font-family="serif" font-size="34" fill="#1C1917" font-weight="bold">سوق الشورجة والحركة التجارية الفيلية</text>
+  <text x="400" y="298" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#57534E">بغداد — عقد الأكراد والرصافة والأسواق التاريخية (القرن العشرون)</text>
+  <text x="400" y="425" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#78716C">بوابة الفيديو والصور · معرض المدن والمعالم</text>
+</svg>

@@ -16,6 +16,10 @@ import {
   writeBatch
 } from 'firebase/firestore';
 import { NEW_PROFILE_ARTICLE_IDS } from '../data/feyliProfilesData';
+import { FEYLI_CLANS_REPORT_ARTICLE_IDS } from '../data/feyliClansReportData';
+import { FEYLI_V2_NEW_ARTICLE_IDS } from '../data/feyliV2Dataset';
+import { FEYLI_EXPANSION_ARTICLES } from '../data/feyliExpansionArticles';
+import { FEYLI_WEB_STUDIES_IDS } from '../data/feyliWebStudiesData';
 import {
   DEFAULT_MEMBERS,
   DEFAULT_SYSTEM_SETTINGS,
@@ -23,6 +27,8 @@ import {
   INITIAL_PENDING_REVISIONS
 } from '../data/initialEncyclopedia';
 import { OperationType, db, handleFirestoreError } from '../firebase';
+import { DEFAULT_HERITAGE_QUOTES } from '../data/heritageQuotes';
+import { DEFAULT_MEDIA_GALLERY_ITEMS } from './wikiDataAdapter';
 import {
   AccentTone,
   Article,
@@ -31,29 +37,40 @@ import {
   ArticleSnapshot,
   ArticleType,
   EncyclopediaState,
+  HERITAGE_QUOTE_THEMES,
+  HeritageQuote,
+  HeritageQuoteTheme,
+  MEDIA_SUBCATEGORIES,
+  MediaGalleryItem,
+  MediaSubcategory,
   MemberAccount,
   PendingRevision,
+  PortalTaxonomyRecord,
   ProtectionLevel,
   RevisionSnapshot,
   SystemSettings,
   TalkMessage,
+  TaxonomyCategoryKind,
+  WIKI_PORTALS,
   WikiPortal,
   formatPersonLifespan,
-  inferArticleType
+  getEffectiveSubcategories,
+  inferArticleType,
+  isOfficialWikiPortal,
+  migratePortalName,
+  migrateSubcategoriesForPortal
 } from '../types/encyclopedia';
-import { MAX_IMAGE_URL_LENGTH, computeInitials, sanitizeImageUrl } from '../utils/storage';
+import {
+  MAX_IMAGE_URL_LENGTH,
+  computeInitials,
+  sanitizeImageUrl,
+  validateMediaUrl
+} from '../utils/storage';
 
 export const BOOTSTRAPPED_ADMIN_EMAILS = ['new.gov.iq@gmail.com', 's3nabarqe@gmail.com'];
 const ID_REGEX = /^[a-zA-Z0-9_\-]+$/;
 
-const VALID_PORTALS: WikiPortal[] = [
-  'شخصيات وأعلام',
-  'عشائر وأنساب',
-  'فنون وثقافة',
-  'أماكن ومدن',
-  'أحداث تاريخية',
-  'إعلام وسياسة'
-];
+const VALID_PORTALS: WikiPortal[] = WIKI_PORTALS.map((p) => p.id);
 
 const VALID_PROTECTIONS: ProtectionLevel[] = ['semi-protected', 'strict-review', 'open'];
 const VALID_ACCENTS: AccentTone[] = ['lapis', 'bronze', 'forest', 'terracotta'];
@@ -96,10 +113,17 @@ export function sanitizeFirestoreId(raw: string, fallbackPrefix = 'item'): strin
   return `${fallbackPrefix}-${Date.now()}`;
 }
 
-export function sanitizeArticleSnapshot(snap: ArticleSnapshot): ArticleSnapshot {
-  const portal: WikiPortal = VALID_PORTALS.includes(snap.portal)
-    ? snap.portal
-    : 'شخصيات وأعلام';
+export function sanitizeArticleSnapshot(
+  snap: ArticleSnapshot,
+  articleId?: string
+): ArticleSnapshot {
+  const portal: WikiPortal = migratePortalName(snap.portal, {
+    id: articleId,
+    name: snap.name,
+    subtitle: snap.subtitle,
+    articleType: snap.articleType,
+    categories: snap.categories
+  });
 
   const articleType: ArticleType =
     snap.articleType && VALID_ARTICLE_TYPES.includes(snap.articleType)
@@ -127,12 +151,21 @@ export function sanitizeArticleSnapshot(snap: ArticleSnapshot): ArticleSnapshot 
     articleType === 'place' ? clampStr(snap.geographicLocation, 300) : '';
   const cleanAdministrativeRegion =
     articleType === 'place' ? clampStr(snap.administrativeRegion, 240) : '';
-  const cleanCoordinates = articleType === 'place' ? clampStr(snap.coordinates, 80) : '';
+  const cleanHistoricalAdminDivision =
+    articleType === 'place' || portal === 'المدن والمعالم والأسواق'
+      ? clampStr(snap.historicalAdminDivision, 200)
+      : '';
+  const cleanCoordinates =
+    articleType === 'place' || portal === 'المدن والمعالم والأسواق'
+      ? clampStr(snap.coordinates, 80)
+      : '';
   const cleanPopulationEstimate =
     articleType === 'place' ? clampStr(snap.populationEstimate, 160) : '';
   const cleanRelatedClans = articleType === 'place' ? clampStr(snap.relatedClans, 400) : '';
   const cleanHistoricalEra =
-    articleType === 'general' ? clampStr(snap.historicalEra, 160) : '';
+    articleType === 'general' || articleType === 'place' || portal === 'المدن والمعالم والأسواق'
+      ? clampStr(snap.historicalEra, 160)
+      : '';
 
   const result: ArticleSnapshot = {
     name: clampMinMax(snap.name, 2, 200, 'مقالة بدون عنوان'),
@@ -149,6 +182,7 @@ export function sanitizeArticleSnapshot(snap: ArticleSnapshot): ArticleSnapshot 
     clanAffiliation: cleanClanAffiliation,
     geographicLocation: cleanGeographicLocation,
     administrativeRegion: cleanAdministrativeRegion,
+    historicalAdminDivision: cleanHistoricalAdminDivision,
     coordinates: cleanCoordinates,
     populationEstimate: cleanPopulationEstimate,
     relatedClans: cleanRelatedClans,
@@ -173,15 +207,20 @@ export function sanitizeArticleSnapshot(snap: ArticleSnapshot): ArticleSnapshot 
       }))
   };
 
-  if (Array.isArray(snap.subcategories)) {
-    result.subcategories = Array.from(
-      new Set(
-        snap.subcategories
-          .map((s) => clampStr(s, 100))
-          .filter(Boolean)
-      )
-    ).slice(0, 20);
-  }
+  result.subcategories = migrateSubcategoriesForPortal(
+    portal,
+    Array.isArray(snap.subcategories) ? snap.subcategories : undefined,
+    {
+      id: articleId,
+      name: result.name,
+      subtitle: result.subtitle,
+      field: result.field,
+      categories: result.categories
+    }
+  )
+    .map((s) => clampStr(s, 100))
+    .filter(Boolean)
+    .slice(0, 20);
 
   if (typeof snap.isStub === 'boolean') {
     result.isStub = snap.isStub;
@@ -216,14 +255,17 @@ export function sanitizeArticleSnapshot(snap: ArticleSnapshot): ArticleSnapshot 
   return result;
 }
 
-function sanitizeHistoryList(history: RevisionSnapshot[]): RevisionSnapshot[] {
+function sanitizeHistoryList(
+  history: RevisionSnapshot[],
+  articleId?: string
+): RevisionSnapshot[] {
   return (Array.isArray(history) ? history : []).slice(-100).map((rev, idx) => {
     const cleaned: RevisionSnapshot = {
       id: sanitizeFirestoreId(rev.id || `rev-${idx + 1}`, 'rev'),
       timestamp: clampStr(rev.timestamp, 32),
       author: clampStr(rev.author, 120, 'هيئة التحرير') || 'هيئة التحرير',
       summary: clampStr(rev.summary, 500),
-      snapshot: sanitizeArticleSnapshot(rev.snapshot)
+      snapshot: sanitizeArticleSnapshot(rev.snapshot, articleId)
     };
     if (rev.approver) cleaned.approver = clampStr(rev.approver, 120);
     if (rev.status) cleaned.status = rev.status;
@@ -234,7 +276,7 @@ function sanitizeHistoryList(history: RevisionSnapshot[]): RevisionSnapshot[] {
 
 function buildArticleCreateDoc(article: Article) {
   const id = sanitizeFirestoreId(article.id, 'entry');
-  const cleanSnap = sanitizeArticleSnapshot(article);
+  const cleanSnap = sanitizeArticleSnapshot(article, id);
   return {
     ...cleanSnap,
     id,
@@ -251,7 +293,7 @@ function buildArticleCreateDoc(article: Article) {
       .map((a) => clampStr(a, 120))
       .filter(Boolean)
       .slice(0, 20),
-    history: sanitizeHistoryList(article.history),
+    history: sanitizeHistoryList(article.history, id),
     createdAt: serverTimestamp(),
     updatedAtServer: serverTimestamp()
   };
@@ -389,10 +431,27 @@ export async function seedInitialFirestoreDataIfEmpty(adminUser: User): Promise<
 }
 
 export const BUILT_IN_SYNC_ARTICLE_IDS: string[] = [
+  'haj-abdul-rahim-al-feyli',
   'arkawazi-tribe',
   'raad-sabah-zangana',
   'sabah-zangana',
-  ...NEW_PROFILE_ARTICLE_IDS
+  'commercial-movement-baghdad',
+  'feyli-martyrs-memorial',
+  ...NEW_PROFILE_ARTICLE_IDS,
+  ...FEYLI_CLANS_REPORT_ARTICLE_IDS,
+  ...FEYLI_V2_NEW_ARTICLE_IDS,
+  ...FEYLI_EXPANSION_ARTICLES.map((a) => a.id),
+  ...FEYLI_WEB_STUDIES_IDS
+];
+
+export const BUILT_IN_REFRESH_ARTICLE_IDS: string[] = [
+  'haj-abdul-rahim-al-feyli',
+  'sabah-zangana',
+  'feyli-historical-displacement',
+  'feyli-language-dictionary',
+  'leyla-qasim',
+  'commercial-movement-baghdad',
+  'feyli-martyrs-memorial'
 ];
 
 export async function syncMissingBuiltInArticlesForAdmin(
@@ -414,6 +473,146 @@ export async function syncMissingBuiltInArticlesForAdmin(
     return missing.length;
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, 'articles');
+  }
+}
+
+export async function syncUpdatedBuiltInArticlesForAdmin(
+  existingArticles: Article[]
+): Promise<number> {
+  const existingById = new Map(existingArticles.map((art) => [art.id, art]));
+  const toRefresh = INITIAL_ARTICLES.filter((builtIn) => {
+    if (!BUILT_IN_REFRESH_ARTICLE_IDS.includes(builtIn.id)) return false;
+    const current = existingById.get(builtIn.id);
+    if (!current) return false;
+    return (current.updatedAt || '') < (builtIn.updatedAt || '');
+  });
+
+  if (toRefresh.length === 0) return 0;
+
+  const batch = writeBatch(db);
+  for (const builtIn of toRefresh) {
+    const id = sanitizeFirestoreId(builtIn.id, 'entry');
+    const cleanSnap = sanitizeArticleSnapshot(builtIn, id);
+    const existingArt = existingById.get(builtIn.id);
+    const mergedHistory = sanitizeHistoryList(
+      [
+        ...(existingArt?.history ?? []),
+        ...builtIn.history.filter(
+          (rev) => !(existingArt?.history ?? []).some((e) => e.id === rev.id)
+        )
+      ],
+      id
+    );
+
+    batch.update(doc(db, 'articles', id), {
+      ...cleanSnap,
+      initials: clampStr(builtIn.initials || computeInitials(cleanSnap.name), 16) || 'ف',
+      updatedAt: clampStr(builtIn.updatedAt, 32),
+      history: mergedHistory,
+      updatedAtServer: serverTimestamp()
+    });
+  }
+
+  try {
+    await batch.commit();
+    return toRefresh.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'articles');
+  }
+}
+
+export async function migrateLegacyFirestorePortalsForAdmin(): Promise<number> {
+  let migratedCount = 0;
+
+  try {
+    const [articlesSnap, taxonomySnap] = await Promise.all([
+      getDocs(collection(db, 'articles')),
+      getDocs(collection(db, 'portalTaxonomy'))
+    ]);
+
+    const pendingUpdates: Array<() => void> = [];
+    let batch = writeBatch(db);
+    let opsInBatch = 0;
+
+    const commitBatchIfNeeded = async (force = false) => {
+      if (opsInBatch >= 400 || (force && opsInBatch > 0)) {
+        await batch.commit();
+        batch = writeBatch(db);
+        opsInBatch = 0;
+      }
+    };
+
+    for (const docSnap of articlesSnap.docs) {
+      const d = docSnap.data() as Record<string, unknown>;
+      const artId = String(d.id ?? docSnap.id);
+      const rawPortal = typeof d.portal === 'string' ? d.portal : '';
+      const rawType = VALID_ARTICLE_TYPES.includes(d.articleType as ArticleType)
+        ? (d.articleType as ArticleType)
+        : undefined;
+      const targetPortal = migratePortalName(rawPortal, {
+        id: artId,
+        name: String(d.name ?? ''),
+        subtitle: String(d.subtitle ?? ''),
+        articleType: rawType,
+        categories: Array.isArray(d.categories) ? (d.categories as string[]) : []
+      });
+      const rawSubs = Array.isArray(d.subcategories) ? (d.subcategories as string[]) : [];
+      const targetSubs = migrateSubcategoriesForPortal(targetPortal, rawSubs, {
+        id: artId,
+        name: String(d.name ?? ''),
+        subtitle: String(d.subtitle ?? ''),
+        field: String(d.field ?? ''),
+        categories: Array.isArray(d.categories) ? (d.categories as string[]) : []
+      })
+        .map((s) => clampStr(s, 100))
+        .filter(Boolean)
+        .slice(0, 20);
+
+      const rawHistory = Array.isArray(d.history) ? (d.history as RevisionSnapshot[]) : [];
+      const hasLegacyHistoryPortal = rawHistory.some(
+        (rev) => !rev?.snapshot || !isOfficialWikiPortal(rev.snapshot.portal)
+      );
+      const needsPortalUpdate = !isOfficialWikiPortal(rawPortal) || rawPortal !== targetPortal;
+      const needsSubsUpdate =
+        rawSubs.length === 0 || rawSubs.join('|') !== targetSubs.join('|');
+
+      if (needsPortalUpdate || needsSubsUpdate || hasLegacyHistoryPortal) {
+        const updatePayload: Record<string, unknown> = {
+          portal: targetPortal,
+          subcategories: targetSubs,
+          updatedAtServer: serverTimestamp()
+        };
+        if (hasLegacyHistoryPortal) {
+          updatePayload.history = sanitizeHistoryList(rawHistory, artId);
+        }
+        batch.update(doc(db, 'articles', docSnap.id), updatePayload);
+        opsInBatch += 1;
+        migratedCount += 1;
+        await commitBatchIfNeeded(false);
+      }
+    }
+
+    for (const docSnap of taxonomySnap.docs) {
+      const d = docSnap.data() as Record<string, unknown>;
+      const rawPortal = typeof d.portal === 'string' ? d.portal : '';
+      if (!isOfficialWikiPortal(rawPortal)) {
+        const targetPortal = migratePortalName(rawPortal);
+        batch.update(doc(db, 'portalTaxonomy', docSnap.id), {
+          portal: targetPortal,
+          updatedAtDisplay: new Date().toISOString().slice(0, 10),
+          updatedAt: serverTimestamp()
+        });
+        opsInBatch += 1;
+        migratedCount += 1;
+        await commitBatchIfNeeded(false);
+      }
+    }
+
+    void pendingUpdates;
+    await commitBatchIfNeeded(true);
+    return migratedCount;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'articles');
   }
 }
 
@@ -501,15 +700,33 @@ export function subscribePublicArticles(
       }
       const list: Article[] = snapshot.docs.map((docSnap) => {
         const d = docSnap.data() as Record<string, unknown>;
-        const portal = (VALID_PORTALS.includes(d.portal as WikiPortal)
-          ? d.portal
-          : 'شخصيات وأعلام') as WikiPortal;
+        const artId = String(d.id ?? docSnap.id);
         const rawType = VALID_ARTICLE_TYPES.includes(d.articleType as ArticleType)
           ? (d.articleType as ArticleType)
           : undefined;
+        const rawCategories = Array.isArray(d.categories) ? (d.categories as string[]) : [];
+        const portal = migratePortalName(typeof d.portal === 'string' ? d.portal : undefined, {
+          id: artId,
+          name: String(d.name ?? ''),
+          subtitle: String(d.subtitle ?? ''),
+          articleType: rawType,
+          categories: rawCategories
+        });
+        const subcategories = migrateSubcategoriesForPortal(
+          portal,
+          Array.isArray(d.subcategories) ? (d.subcategories as string[]) : undefined,
+          {
+            id: artId,
+            name: String(d.name ?? ''),
+            subtitle: String(d.subtitle ?? ''),
+            field: String(d.field ?? ''),
+            categories: rawCategories
+          }
+        );
         const resolvedType = inferArticleType({
           articleType: rawType,
           portal,
+          name: String(d.name ?? ''),
           subtitle: String(d.subtitle ?? ''),
           birthDate: typeof d.birthDate === 'string' ? d.birthDate : '',
           deathDate: typeof d.deathDate === 'string' ? d.deathDate : '',
@@ -522,7 +739,7 @@ export function subscribePublicArticles(
         });
 
         return {
-          id: String(d.id ?? docSnap.id),
+          id: artId,
           name: String(d.name ?? ''),
           subtitle: String(d.subtitle ?? ''),
           portal,
@@ -543,6 +760,8 @@ export function subscribePublicArticles(
                 : '',
           administrativeRegion:
             typeof d.administrativeRegion === 'string' ? d.administrativeRegion : '',
+          historicalAdminDivision:
+            typeof d.historicalAdminDivision === 'string' ? d.historicalAdminDivision : '',
           coordinates: typeof d.coordinates === 'string' ? d.coordinates : '',
           populationEstimate:
             typeof d.populationEstimate === 'string' ? d.populationEstimate : '',
@@ -559,10 +778,8 @@ export function subscribePublicArticles(
             : undefined,
           imageUrl: typeof d.imageUrl === 'string' ? d.imageUrl : '',
           imageCaption: typeof d.imageCaption === 'string' ? d.imageCaption : '',
-          categories: Array.isArray(d.categories) ? (d.categories as string[]) : [],
-          ...(Array.isArray(d.subcategories)
-            ? { subcategories: d.subcategories as string[] }
-            : {}),
+          categories: rawCategories,
+          subcategories,
           ...(typeof d.isStub === 'boolean' ? { isStub: d.isStub } : {}),
           ...(typeof d.needsSources === 'boolean' ? { needsSources: d.needsSources } : {}),
           ...(typeof d.isFeatured === 'boolean' ? { isFeatured: d.isFeatured } : {}),
@@ -862,6 +1079,40 @@ export function subscribeAdminArticleMetrics(
   );
 }
 
+export function subscribeArticleMetricById(
+  articleId: string,
+  onData: (metric: ArticleMetricRecord | null) => void
+): () => void {
+  const safeId = sanitizeFirestoreId(articleId, 'entry');
+  return onSnapshot(
+    doc(db, 'articleMetrics', safeId),
+    (docSnap) => {
+      if (!docSnap.exists()) {
+        onData(null);
+        return;
+      }
+      const d = docSnap.data() as Record<string, unknown>;
+      onData({
+        articleId: String(d.articleId ?? docSnap.id),
+        totalViews:
+          typeof d.totalViews === 'number' && Number.isFinite(d.totalViews)
+            ? Math.max(0, Math.floor(d.totalViews))
+            : 0,
+        totalInteractions:
+          typeof d.totalInteractions === 'number' && Number.isFinite(d.totalInteractions)
+            ? Math.max(0, Math.floor(d.totalInteractions))
+            : 0,
+        dailyBuckets: sanitizeDailyBuckets(d.dailyBuckets),
+        lastVisitedAt: typeof d.lastVisitedAt === 'string' ? d.lastVisitedAt : ''
+      });
+    },
+    () => {
+      // الاعتماد الهادئ على الإحصاءات المحلية عند تعذر القراءة السحابية
+      onData(null);
+    }
+  );
+}
+
 export async function recordArticleMetricInFirestore(
   articleId: string,
   kind: 'view' | 'interaction',
@@ -1001,13 +1252,13 @@ export async function publishArticleEditInFirestore(
 ): Promise<void> {
   const id = sanitizeFirestoreId(articleId, 'entry');
   const path = `articles/${id}`;
-  const cleanSnap = sanitizeArticleSnapshot(proposedData);
+  const cleanSnap = sanitizeArticleSnapshot(proposedData, id);
   try {
     await updateDoc(doc(db, 'articles', id), {
       ...cleanSnap,
       initials: clampStr(computeInitials(cleanSnap.name), 16) || 'ف',
       updatedAt: clampStr(updatedAtDate, 32),
-      history: sanitizeHistoryList(newHistory),
+      history: sanitizeHistoryList(newHistory, id),
       updatedAtServer: serverTimestamp()
     });
   } catch (error) {
@@ -1026,14 +1277,22 @@ export async function updateArticleControlsInFirestore(
     categories: string[];
     subcategories?: string[];
     isStub?: boolean;
+    historicalEra?: string;
+    historicalAdminDivision?: string;
+    coordinates?: string;
+    geographicLocation?: string;
+    administrativeRegion?: string;
     updatedAt: string;
   }
 ): Promise<void> {
   const id = sanitizeFirestoreId(articleId, 'entry');
   const path = `articles/${id}`;
+  const safePortal = VALID_PORTALS.includes(payload.portal)
+    ? payload.portal
+    : migratePortalName(payload.portal, { id });
   try {
     await updateDoc(doc(db, 'articles', id), {
-      portal: VALID_PORTALS.includes(payload.portal) ? payload.portal : 'شخصيات وأعلام',
+      portal: safePortal,
       protectionLevel: VALID_PROTECTIONS.includes(payload.protectionLevel)
         ? payload.protectionLevel
         : 'semi-protected',
@@ -1062,6 +1321,21 @@ export async function updateArticleControlsInFirestore(
           }
         : {}),
       ...(typeof payload.isStub === 'boolean' ? { isStub: payload.isStub } : {}),
+      ...(typeof payload.historicalEra === 'string'
+        ? { historicalEra: clampStr(payload.historicalEra, 160) }
+        : {}),
+      ...(typeof payload.historicalAdminDivision === 'string'
+        ? { historicalAdminDivision: clampStr(payload.historicalAdminDivision, 200) }
+        : {}),
+      ...(typeof payload.coordinates === 'string'
+        ? { coordinates: clampStr(payload.coordinates, 80) }
+        : {}),
+      ...(typeof payload.geographicLocation === 'string'
+        ? { geographicLocation: clampStr(payload.geographicLocation, 300) }
+        : {}),
+      ...(typeof payload.administrativeRegion === 'string'
+        ? { administrativeRegion: clampStr(payload.administrativeRegion, 240) }
+        : {}),
       updatedAt: clampStr(payload.updatedAt, 32),
       updatedAtServer: serverTimestamp()
     });
@@ -1151,7 +1425,7 @@ export async function approveRevisionInFirestore(params: {
       'system';
 
     const batch = writeBatch(db);
-    const cleanProposed = sanitizeArticleSnapshot(revision.proposedData);
+    const cleanProposed = sanitizeArticleSnapshot(revision.proposedData, articleId);
 
     if (revision.type === 'new_article' || !existingArticle) {
       const createdArticle: Article = {
@@ -1193,7 +1467,7 @@ export async function approveRevisionInFirestore(params: {
         ...cleanProposed,
         initials: clampStr(computeInitials(cleanProposed.name), 16) || 'ف',
         updatedAt: todayDate,
-        history: sanitizeHistoryList(nextHistory),
+        history: sanitizeHistoryList(nextHistory, articleId),
         updatedAtServer: serverTimestamp()
       });
     }
@@ -1457,3 +1731,585 @@ export async function syncStateToFirestore(
     handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
+
+/* ---------------- اقتباس اليوم من التراث الفيلي (/dailyQuotes) ---------------- */
+
+const DATE_KEY_REGEX = /^\d{4}-\d{2}-\d{2}$/;
+
+function sanitizeQuoteTheme(raw: unknown): HeritageQuoteTheme {
+  return HERITAGE_QUOTE_THEMES.includes(raw as HeritageQuoteTheme)
+    ? (raw as HeritageQuoteTheme)
+    : 'أدب وشعر';
+}
+
+function sanitizeScheduledDate(raw: unknown): string {
+  const s = clampStr(raw, 16);
+  return DATE_KEY_REGEX.test(s) ? s : '';
+}
+
+export function subscribeDailyQuotes(
+  onData: (quotes: HeritageQuote[], isEmpty: boolean) => void
+): () => void {
+  const path = 'dailyQuotes';
+  return onSnapshot(
+    collection(db, path),
+    (snapshot) => {
+      if (snapshot.empty) {
+        onData([], true);
+        return;
+      }
+      const list: HeritageQuote[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data() as Record<string, unknown>;
+        return {
+          id: String(d.id ?? docSnap.id),
+          text: String(d.text ?? ''),
+          originalText: typeof d.originalText === 'string' ? d.originalText : '',
+          author: String(d.author ?? ''),
+          source: String(d.source ?? ''),
+          theme: sanitizeQuoteTheme(d.theme),
+          isActive: typeof d.isActive === 'boolean' ? d.isActive : true,
+          isPinned: typeof d.isPinned === 'boolean' ? d.isPinned : false,
+          scheduledDate: sanitizeScheduledDate(d.scheduledDate),
+          updatedBy: normalizeSupervisorName(String(d.updatedBy ?? 'هيئة التحرير')),
+          updatedAtDisplay: String(d.updatedAtDisplay ?? '')
+        };
+      });
+      list.sort((a, b) => {
+        if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1;
+        return b.updatedAtDisplay.localeCompare(a.updatedAtDisplay) || a.id.localeCompare(b.id);
+      });
+      onData(list, false);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+let activeQuoteSeedPromise: Promise<boolean> | null = null;
+
+export async function seedDefaultQuotesIfEmpty(): Promise<boolean> {
+  if (activeQuoteSeedPromise) {
+    return activeQuoteSeedPromise;
+  }
+
+  activeQuoteSeedPromise = (async () => {
+    try {
+      const existingSnap = await getDocs(collection(db, 'dailyQuotes'));
+      if (!existingSnap.empty) return false;
+
+      const batch = writeBatch(db);
+      for (const q of DEFAULT_HERITAGE_QUOTES) {
+        const id = sanitizeFirestoreId(q.id, 'quote');
+        batch.set(doc(db, 'dailyQuotes', id), {
+          id,
+          text: clampMinMax(q.text, 5, 1200, 'اقتباس من التراث الفيلي'),
+          originalText: clampStr(q.originalText ?? '', 600),
+          author: clampMinMax(q.author, 2, 160, 'التراث الفيلي'),
+          source: clampStr(q.source, 240),
+          theme: sanitizeQuoteTheme(q.theme),
+          isActive: Boolean(q.isActive),
+          isPinned: Boolean(q.isPinned),
+          scheduledDate: sanitizeScheduledDate(q.scheduledDate),
+          updatedBy: clampMinMax(q.updatedBy, 1, 120, 'هيئة التحرير'),
+          updatedAtDisplay: clampStr(q.updatedAtDisplay, 32),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+      await batch.commit();
+      return true;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'dailyQuotes');
+    } finally {
+      activeQuoteSeedPromise = null;
+    }
+  })();
+
+  return activeQuoteSeedPromise;
+}
+
+export async function syncMissingDefaultQuotesForAdmin(
+  existingQuotes: HeritageQuote[]
+): Promise<number> {
+  const existingIds = new Set(existingQuotes.map((q) => q.id));
+  const missing = DEFAULT_HERITAGE_QUOTES.filter((q) => !existingIds.has(q.id));
+  if (missing.length === 0) return 0;
+
+  try {
+    const batch = writeBatch(db);
+    for (const q of missing) {
+      const safeId = sanitizeFirestoreId(q.id, 'quote');
+      batch.set(doc(db, 'dailyQuotes', safeId), {
+        id: safeId,
+        text: clampMinMax(q.text, 5, 1200, 'اقتباس من التراث الفيلي'),
+        originalText: clampStr(q.originalText ?? '', 600),
+        author: clampMinMax(q.author, 2, 160, 'التراث الفيلي'),
+        source: clampStr(q.source, 240),
+        theme: sanitizeQuoteTheme(q.theme),
+        isActive: Boolean(q.isActive),
+        isPinned: Boolean(q.isPinned),
+        scheduledDate: sanitizeScheduledDate(q.scheduledDate),
+        updatedBy: clampMinMax(q.updatedBy, 1, 120, 'هيئة التحرير'),
+        updatedAtDisplay: clampStr(q.updatedAtDisplay, 32),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    }
+    await batch.commit();
+    return missing.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, 'dailyQuotes');
+  }
+}
+
+export async function upsertHeritageQuoteInFirestore(params: {
+  quote: Omit<HeritageQuote, 'id'> & { id?: string };
+  existingQuotes: HeritageQuote[];
+}): Promise<string> {
+  const { quote, existingQuotes } = params;
+  const isEditing = Boolean(quote.id && existingQuotes.some((q) => q.id === quote.id));
+  const quoteId = sanitizeFirestoreId(quote.id || `quote-${Date.now()}`, 'quote');
+  const path = `dailyQuotes/${quoteId}`;
+
+  const cleanText = clampMinMax(quote.text, 5, 1200, 'اقتباس من التراث الفيلي');
+  const cleanOriginal = clampStr(quote.originalText ?? '', 600);
+  const cleanAuthor = clampMinMax(quote.author, 2, 160, 'التراث الفيلي');
+  const cleanSource = clampStr(quote.source, 240);
+  const cleanTheme = sanitizeQuoteTheme(quote.theme);
+  const cleanIsActive = Boolean(quote.isActive);
+  const cleanIsPinned = Boolean(quote.isPinned);
+  const cleanScheduledDate = sanitizeScheduledDate(quote.scheduledDate);
+  const cleanUpdatedBy = clampMinMax(quote.updatedBy, 1, 120, 'هيئة التحرير');
+  const cleanUpdatedAtDisplay = clampStr(quote.updatedAtDisplay, 32);
+
+  try {
+    const batch = writeBatch(db);
+
+    // إذا تم تثبيت هذا الاقتباس لليوم، أزل التثبيت عن بقية الاقتباسات تلقائياً لضمان وضوح اقتباس اليوم
+    if (cleanIsPinned) {
+      for (const other of existingQuotes) {
+        if (other.id !== quoteId && other.isPinned) {
+          const otherId = sanitizeFirestoreId(other.id, 'quote');
+          batch.update(doc(db, 'dailyQuotes', otherId), {
+            isPinned: false,
+            updatedBy: cleanUpdatedBy,
+            updatedAtDisplay: cleanUpdatedAtDisplay,
+            updatedAt: serverTimestamp()
+          });
+        }
+      }
+    }
+
+    if (isEditing) {
+      batch.update(doc(db, 'dailyQuotes', quoteId), {
+        text: cleanText,
+        originalText: cleanOriginal,
+        author: cleanAuthor,
+        source: cleanSource,
+        theme: cleanTheme,
+        isActive: cleanIsActive,
+        isPinned: cleanIsPinned,
+        scheduledDate: cleanScheduledDate,
+        updatedBy: cleanUpdatedBy,
+        updatedAtDisplay: cleanUpdatedAtDisplay,
+        updatedAt: serverTimestamp()
+      });
+    } else {
+      batch.set(doc(db, 'dailyQuotes', quoteId), {
+        id: quoteId,
+        text: cleanText,
+        originalText: cleanOriginal,
+        author: cleanAuthor,
+        source: cleanSource,
+        theme: cleanTheme,
+        isActive: cleanIsActive,
+        isPinned: cleanIsPinned,
+        scheduledDate: cleanScheduledDate,
+        updatedBy: cleanUpdatedBy,
+        updatedAtDisplay: cleanUpdatedAtDisplay,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    }
+
+    await batch.commit();
+    return quoteId;
+  } catch (error) {
+    handleFirestoreError(error, isEditing ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function pinHeritageQuoteInFirestore(params: {
+  quoteId: string;
+  pin: boolean;
+  existingQuotes: HeritageQuote[];
+  updatedBy: string;
+  updatedAtDisplay: string;
+}): Promise<void> {
+  const { quoteId, pin, existingQuotes, updatedBy, updatedAtDisplay } = params;
+  const safeId = sanitizeFirestoreId(quoteId, 'quote');
+  const path = `dailyQuotes/${safeId}`;
+  const cleanUpdatedBy = clampMinMax(updatedBy, 1, 120, 'هيئة التحرير');
+  const cleanDate = clampStr(updatedAtDisplay, 32);
+
+  try {
+    const batch = writeBatch(db);
+    if (pin) {
+      for (const other of existingQuotes) {
+        if (other.id !== safeId && other.isPinned) {
+          batch.update(doc(db, 'dailyQuotes', sanitizeFirestoreId(other.id, 'quote')), {
+            isPinned: false,
+            updatedBy: cleanUpdatedBy,
+            updatedAtDisplay: cleanDate,
+            updatedAt: serverTimestamp()
+          });
+        }
+      }
+    }
+
+    batch.update(doc(db, 'dailyQuotes', safeId), {
+      isPinned: Boolean(pin),
+      ...(pin ? { isActive: true } : {}),
+      updatedBy: cleanUpdatedBy,
+      updatedAtDisplay: cleanDate,
+      updatedAt: serverTimestamp()
+    });
+
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function toggleHeritageQuoteActiveInFirestore(params: {
+  quoteId: string;
+  isActive: boolean;
+  updatedBy: string;
+  updatedAtDisplay: string;
+}): Promise<void> {
+  const safeId = sanitizeFirestoreId(params.quoteId, 'quote');
+  const path = `dailyQuotes/${safeId}`;
+  try {
+    await updateDoc(doc(db, 'dailyQuotes', safeId), {
+      isActive: Boolean(params.isActive),
+      ...(!params.isActive ? { isPinned: false } : {}),
+      updatedBy: clampMinMax(params.updatedBy, 1, 120, 'هيئة التحرير'),
+      updatedAtDisplay: clampStr(params.updatedAtDisplay, 32),
+      updatedAt: serverTimestamp()
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteHeritageQuoteInFirestore(quoteId: string): Promise<void> {
+  const safeId = sanitizeFirestoreId(quoteId, 'quote');
+  const path = `dailyQuotes/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'dailyQuotes', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+/* ---------------- ربط البوابات والتصنيفات الرئيسية والفرعية (/portalTaxonomy) ---------------- */
+
+export function getPortalTaxonomyDocId(portal: WikiPortal): string {
+  const found = WIKI_PORTALS.find((p) => p.id === portal);
+  return sanitizeFirestoreId(found ? found.slug : 'portal', 'portal');
+}
+
+function normalizeTaxonomyList(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set<string>();
+  const clean: string[] = [];
+  for (const item of list) {
+    const str = clampStr(item, 100);
+    if (str && !seen.has(str)) {
+      seen.add(str);
+      clean.push(str);
+      if (clean.length >= 40) break;
+    }
+  }
+  return clean;
+}
+
+export function subscribePortalTaxonomy(
+  onData: (records: Record<WikiPortal, PortalTaxonomyRecord>) => void
+): () => void {
+  return onSnapshot(
+    collection(db, 'portalTaxonomy'),
+    (snap) => {
+      const result = {} as Record<WikiPortal, PortalTaxonomyRecord>;
+      for (const docSnap of snap.docs) {
+        const d = docSnap.data();
+        const portal =
+          typeof d.portal === 'string' ? migratePortalName(d.portal) : null;
+        if (!portal) continue;
+        const existing = result[portal];
+        const nextMain = normalizeTaxonomyList(d.mainCategories);
+        const nextSub = normalizeTaxonomyList(d.subcategories);
+        result[portal] = {
+          id: typeof d.id === 'string' && d.id ? d.id : docSnap.id,
+          portal,
+          mainCategories: existing
+            ? Array.from(new Set([...existing.mainCategories, ...nextMain])).slice(0, 40)
+            : nextMain,
+          subcategories: existing
+            ? Array.from(new Set([...existing.subcategories, ...nextSub])).slice(0, 40)
+            : nextSub,
+          updatedBy: typeof d.updatedBy === 'string' ? d.updatedBy : 'هيئة التحرير',
+          updatedAtDisplay: typeof d.updatedAtDisplay === 'string' ? d.updatedAtDisplay : ''
+        };
+      }
+      onData(result);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'portalTaxonomy');
+    }
+  );
+}
+
+export async function upsertPortalTaxonomyInFirestore(params: {
+  portal: WikiPortal;
+  mainCategories: string[];
+  subcategories: string[];
+  updatedBy: string;
+  updatedAtDisplay: string;
+}): Promise<void> {
+  const docId = getPortalTaxonomyDocId(params.portal);
+  const path = `portalTaxonomy/${docId}`;
+  const docRef = doc(db, 'portalTaxonomy', docId);
+  const cleanMain = normalizeTaxonomyList(params.mainCategories);
+  const cleanSub = normalizeTaxonomyList(params.subcategories);
+  const cleanUpdatedBy = clampMinMax(params.updatedBy, 1, 120, 'هيئة التحرير');
+  const cleanDate = clampStr(params.updatedAtDisplay, 32);
+
+  try {
+    const existingSnap = await getDoc(docRef);
+    if (existingSnap.exists()) {
+      await updateDoc(docRef, {
+        portal: params.portal,
+        mainCategories: cleanMain,
+        subcategories: cleanSub,
+        updatedBy: cleanUpdatedBy,
+        updatedAtDisplay: cleanDate,
+        updatedAt: serverTimestamp()
+      });
+    } else {
+      await setDoc(docRef, {
+        id: docId,
+        portal: params.portal,
+        mainCategories: cleanMain,
+        subcategories: cleanSub,
+        updatedBy: cleanUpdatedBy,
+        updatedAtDisplay: cleanDate,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function batchReassignCategoryArticlesPortalInFirestore(params: {
+  articles: Article[];
+  categoryName: string;
+  categoryKind: TaxonomyCategoryKind;
+  targetPortal: WikiPortal;
+  updatedAt: string;
+}): Promise<number> {
+  const { articles, categoryName, categoryKind, targetPortal, updatedAt } = params;
+  const matching = articles.filter((art) => {
+    if (art.portal === targetPortal) return false;
+    if (categoryKind === 'main') {
+      return art.categories.includes(categoryName);
+    }
+    return getEffectiveSubcategories(art).includes(categoryName);
+  });
+
+  if (matching.length === 0) return 0;
+
+  try {
+    const batch = writeBatch(db);
+    const cleanDate = clampStr(updatedAt, 32);
+    for (const art of matching) {
+      const safeId = sanitizeFirestoreId(art.id, 'entry');
+      batch.update(doc(db, 'articles', safeId), {
+        portal: targetPortal,
+        updatedAt: cleanDate,
+        updatedAtServer: serverTimestamp()
+      });
+    }
+    await batch.commit();
+    return matching.length;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'articles');
+  }
+}
+
+/* ---------------- بوابة الفيديو والصور (/mediaGallery) ---------------- */
+
+function sanitizeMediaSubcategory(raw: unknown): MediaSubcategory {
+  return MEDIA_SUBCATEGORIES.includes(raw as MediaSubcategory)
+    ? (raw as MediaSubcategory)
+    : 'صور تاريخية ووثائقية';
+}
+
+export function subscribeMediaGallery(
+  onData: (items: MediaGalleryItem[], isEmpty: boolean) => void
+): () => void {
+  const path = 'mediaGallery';
+  return onSnapshot(
+    collection(db, path),
+    (snapshot) => {
+      if (snapshot.empty) {
+        onData([], true);
+        return;
+      }
+      const list: MediaGalleryItem[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data() as Record<string, unknown>;
+        return {
+          id: String(d.id ?? docSnap.id),
+          title: String(d.title ?? ''),
+          description: String(d.description ?? ''),
+          mediaType: d.mediaType === 'video' ? 'video' : 'image',
+          url: String(d.url ?? ''),
+          ...(typeof d.thumbnailUrl === 'string' && d.thumbnailUrl
+            ? { thumbnailUrl: d.thumbnailUrl }
+            : {}),
+          subcategory: sanitizeMediaSubcategory(d.subcategory),
+          ...(typeof d.articleId === 'string' && d.articleId
+            ? { articleId: d.articleId }
+            : {}),
+          sourceLabel: String(d.sourceLabel ?? ''),
+          displayDate: String(d.displayDate ?? ''),
+          createdBy: normalizeSupervisorName(String(d.createdBy ?? 'هيئة التحرير'))
+        };
+      });
+      list.sort((a, b) => b.displayDate.localeCompare(a.displayDate) || a.id.localeCompare(b.id));
+      onData(list, false);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+let activeMediaSeedPromise: Promise<boolean> | null = null;
+
+export async function seedDefaultMediaGalleryIfEmpty(createdBy: string): Promise<boolean> {
+  if (activeMediaSeedPromise) {
+    return activeMediaSeedPromise;
+  }
+
+  activeMediaSeedPromise = (async () => {
+    try {
+      const existingSnap = await getDocs(collection(db, 'mediaGallery'));
+      if (!existingSnap.empty) return false;
+
+      const batch = writeBatch(db);
+      for (const item of DEFAULT_MEDIA_GALLERY_ITEMS) {
+        const id = sanitizeFirestoreId(item.id, 'media');
+        batch.set(doc(db, 'mediaGallery', id), {
+          id,
+          title: clampMinMax(item.title, 2, 200, 'مادة أرشيفية'),
+          description: clampStr(item.description, 1000),
+          mediaType: item.mediaType === 'video' ? 'video' : 'image',
+          url: clampMinMax(item.url, 1, MAX_IMAGE_URL_LENGTH, '/assets/media/shorja-archive-plate.svg'),
+          thumbnailUrl: clampStr(item.thumbnailUrl ?? item.url, MAX_IMAGE_URL_LENGTH),
+          subcategory: sanitizeMediaSubcategory(item.subcategory),
+          articleId: item.articleId ? sanitizeFirestoreId(item.articleId, 'entry') : '',
+          sourceLabel: clampStr(item.sourceLabel, 200),
+          displayDate: clampStr(item.displayDate, 64),
+          createdBy: clampMinMax(createdBy || item.createdBy, 1, 120, 'هيئة التحرير'),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp()
+        });
+      }
+      await batch.commit();
+      return true;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'mediaGallery');
+    } finally {
+      activeMediaSeedPromise = null;
+    }
+  })();
+
+  return activeMediaSeedPromise;
+}
+
+export async function upsertMediaGalleryItemInFirestore(params: {
+  item: Omit<MediaGalleryItem, 'id'> & { id?: string };
+  existingItems: MediaGalleryItem[];
+}): Promise<string> {
+  const { item, existingItems } = params;
+  const isEditing = Boolean(item.id && existingItems.some((m) => m.id === item.id));
+  const mediaId = sanitizeFirestoreId(item.id || `media-${Date.now()}`, 'media');
+  const path = `mediaGallery/${mediaId}`;
+
+  const urlCheck = validateMediaUrl(item.url, item.mediaType);
+  if (!urlCheck.valid || !urlCheck.sanitized) {
+    throw new Error(urlCheck.error ?? 'رابط الوسائط غير صالح');
+  }
+
+  const safeThumb = sanitizeImageUrl(item.thumbnailUrl);
+  const cleanTitle = clampMinMax(item.title, 2, 200, 'مادة أرشيفية');
+  const cleanDesc = clampStr(item.description, 1000);
+  const cleanType = item.mediaType === 'video' ? 'video' : 'image';
+  const cleanSub = sanitizeMediaSubcategory(item.subcategory);
+  const cleanArticleId = item.articleId ? sanitizeFirestoreId(item.articleId, 'entry') : '';
+  const cleanSource = clampStr(item.sourceLabel, 200);
+  const cleanDate = clampStr(item.displayDate, 64);
+  const cleanCreatedBy = clampMinMax(item.createdBy, 1, 120, 'هيئة التحرير');
+
+  try {
+    if (isEditing) {
+      await updateDoc(doc(db, 'mediaGallery', mediaId), {
+        title: cleanTitle,
+        description: cleanDesc,
+        mediaType: cleanType,
+        url: clampMinMax(urlCheck.sanitized, 1, MAX_IMAGE_URL_LENGTH, urlCheck.sanitized),
+        thumbnailUrl: clampStr(safeThumb, MAX_IMAGE_URL_LENGTH),
+        subcategory: cleanSub,
+        articleId: cleanArticleId,
+        sourceLabel: cleanSource,
+        displayDate: cleanDate,
+        updatedAt: serverTimestamp()
+      });
+    } else {
+      await setDoc(doc(db, 'mediaGallery', mediaId), {
+        id: mediaId,
+        title: cleanTitle,
+        description: cleanDesc,
+        mediaType: cleanType,
+        url: clampMinMax(urlCheck.sanitized, 1, MAX_IMAGE_URL_LENGTH, urlCheck.sanitized),
+        thumbnailUrl: clampStr(safeThumb, MAX_IMAGE_URL_LENGTH),
+        subcategory: cleanSub,
+        articleId: cleanArticleId,
+        sourceLabel: cleanSource,
+        displayDate: cleanDate,
+        createdBy: cleanCreatedBy,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+    }
+    return mediaId;
+  } catch (error) {
+    handleFirestoreError(error, isEditing ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteMediaGalleryItemInFirestore(mediaId: string): Promise<void> {
+  const safeId = sanitizeFirestoreId(mediaId, 'media');
+  const path = `mediaGallery/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'mediaGallery', safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+

@@ -1,32 +1,47 @@
-import React, { useMemo } from 'react';
+import { FormEvent, useMemo, useState } from 'react';
 import {
-  Award,
+  ArrowLeft,
+  ArrowRight,
+  BookA,
   BookOpen,
+  Calendar,
+  Clock3,
   Compass,
-  FolderTree,
-  Landmark,
+  Edit3,
+  FilePlus2,
+  FileText,
+  Film,
+  Flame,
+  Lightbulb,
   MapPin,
-  Music,
-  Newspaper,
+  Quote,
+  Search,
   Sparkles,
-  Users
+  Users,
+  X
 } from 'lucide-react';
+import { FEYLI_DICTIONARY_METADATA } from '../data/seedData';
+import { smartSearchArticles } from '../utils/smartSearch';
+import { useLanguage } from '../i18n/LanguageContext';
+import { getLocalizedArticle } from '../i18n/articleTranslations';
+import {
+  getSiteBrand,
+  translatePortalDescription,
+  translatePortalLabel
+} from '../i18n/translations';
 import {
   Article,
+  HERITAGE_QUOTE_THEMES,
+  HeritageQuote,
+  HeritageQuoteTheme,
   SystemSettings,
   WIKI_PORTALS,
-  WikiPortal,
-  formatPersonLifespan,
-  getEffectiveSubcategories,
-  getPlaceLocationSummary,
-  inferArticleType
+  WikiPortal
 } from '../types/encyclopedia';
 import {
   getArticlePath,
-  getCategoryPath,
   getDirectoryPath,
   getPortalPath,
-  getSubcategoryPath,
   shouldHandleClientNavigation
 } from '../utils/routes';
 import { stripWikitext } from './CitationText';
@@ -34,97 +49,495 @@ import { PortraitMedallion } from './PortraitMedallion';
 
 interface HomePageViewProps {
   articles: Article[];
+  mediaGalleryCount?: number;
+  heritageQuotes: HeritageQuote[];
   settings: SystemSettings;
+  isAdminSession?: boolean;
+  activeMemberName?: string;
+  onSaveHeritageQuote?: (payload: {
+    id?: string;
+    text: string;
+    originalText: string;
+    author: string;
+    source: string;
+    theme: HeritageQuoteTheme;
+    isActive: boolean;
+    isPinned: boolean;
+    scheduledDate: string;
+  }) => Promise<boolean> | boolean | Promise<void> | void;
   onOpenArticle: (id: string) => void;
-  onSelectPortal: (portal: WikiPortal) => void;
+  onSelectPortal: (portal: WikiPortal | 'الكل') => void;
+  onSelectPortalSubcategory: (portal: WikiPortal, sub: string) => void;
   onSelectCategory: (cat: string) => void;
   onSelectSubcategory: (sub: string) => void;
   onOpenDirectory: () => void;
-  onOpenNewArticle: () => void;
+  onOpenAbout: () => void;
+  onOpenSearch?: (query?: string) => void;
+  onOpenNewArticle: (opts?: { initialTitle?: string; initialPortal?: WikiPortal } | string) => void;
 }
 
-const PORTAL_ICONS: Record<WikiPortal, typeof Users> = {
-  'شخصيات وأعلام': Users,
-  'عشائر وأنساب': Compass,
-  'فنون وثقافة': Music,
-  'أماكن ومدن': MapPin,
-  'أحداث تاريخية': Landmark,
-  'إعلام وسياسة': Newspaper
+function selectQuoteOfTheDay(quotes: HeritageQuote[]): HeritageQuote | null {
+  const active = quotes.filter((q) => q.isActive !== false);
+  const pool = active.length > 0 ? active : quotes;
+  if (pool.length === 0) return null;
+  const pinned = pool.find((q) => q.isPinned);
+  if (pinned) return pinned;
+
+  const now = new Date();
+  const daySeed = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+  return pool[daySeed % pool.length] ?? pool[0];
+}
+
+const PORTAL_ICON_MAP: Record<WikiPortal, typeof Users> = {
+  'الشخصيات والأعلام': Users,
+  'العشائر والأنساب': Compass,
+  'المدن والمعالم والأسواق': MapPin,
+  'الوثائق والقرارات': FileText,
+  'بوابة الشهداء': Flame,
+  'القاموس والأمثال': BookA,
+  'بوابة الفيديو والصور': Film,
+  'الخط الزمني': Calendar,
+  'المقالات والدراسات': BookOpen
 };
 
 export function HomePageView({
   articles,
+  mediaGalleryCount = 0,
+  heritageQuotes,
   settings,
+  isAdminSession = false,
+  onSaveHeritageQuote,
   onOpenArticle,
   onSelectPortal,
-  onSelectCategory,
-  onSelectSubcategory,
   onOpenDirectory,
+  onOpenSearch,
   onOpenNewArticle
 }: HomePageViewProps) {
-  const featuredArticle = articles[0];
-  const featuredType = featuredArticle ? inferArticleType(featuredArticle) : 'general';
-  const featuredTagline = featuredArticle
-    ? featuredType === 'person'
-      ? formatPersonLifespan(featuredArticle)
-      : featuredType === 'place'
-        ? getPlaceLocationSummary(featuredArticle)
-        : featuredArticle.historicalEra?.trim() || featuredArticle.activeYears
-    : '';
-  const featuredFooterMeta = featuredArticle
-    ? featuredType === 'person'
-      ? [featuredArticle.birthplace, featuredArticle.field].filter(Boolean).join(' · ')
-      : featuredType === 'place'
-        ? [getPlaceLocationSummary(featuredArticle), featuredArticle.field]
-            .filter(Boolean)
-            .join(' · ')
-        : [featuredArticle.portal, featuredArticle.field].filter(Boolean).join(' · ')
-    : '';
+  const { lang, isEn, isRtl } = useLanguage();
+  const brand = getSiteBrand(lang, settings.siteName, settings.siteSubtitle);
+  const FlowArrow = isRtl ? ArrowLeft : ArrowRight;
 
-  const secondaryHighlights = useMemo(
-    () => articles.filter((a) => a.portal !== 'شخصيات وأعلام'),
-    [articles]
+  // Smart search state on Home Page
+  const [homeSearchQuery, setHomeSearchQuery] = useState('');
+  const trimmedHomeQuery = homeSearchQuery.trim();
+  const smartSearch = useMemo(
+    () => smartSearchArticles(articles, trimmedHomeQuery, lang, 6),
+    [articles, trimmedHomeQuery, lang]
   );
-  const figureArticles = useMemo(
-    () => articles.filter((a) => a.portal === 'شخصيات وأعلام'),
-    [articles]
-  );
-  const recentlyUpdated = useMemo(
-    () =>
-      [...articles]
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-        .slice(0, 6),
-    [articles]
-  );
-  const topCategories = useMemo(() => {
-    const counts = new Map<string, number>();
+
+  // Admin modal state for editing Quote of the Day
+  const [editingQuote, setEditingQuote] = useState<HeritageQuote | null>(null);
+  const [qText, setQText] = useState('');
+  const [qOriginalText, setQOriginalText] = useState('');
+  const [qAuthor, setQAuthor] = useState('');
+  const [qSource, setQSource] = useState('');
+  const [qTheme, setQTheme] = useState<HeritageQuoteTheme>('أمثال وحكم');
+  const [qIsPinned, setQIsPinned] = useState(false);
+  const [isSavingQuote, setIsSavingQuote] = useState(false);
+
+  const quoteOfTheDay = useMemo(() => selectQuoteOfTheDay(heritageQuotes), [heritageQuotes]);
+
+  const portalCounts = useMemo(() => {
+    const map = new Map<WikiPortal, number>();
+    for (const p of WIKI_PORTALS) map.set(p.id, 0);
     for (const art of articles) {
-      for (const cat of art.categories) {
-        counts.set(cat, (counts.get(cat) ?? 0) + 1);
-      }
+      map.set(art.portal, (map.get(art.portal) ?? 0) + 1);
     }
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 14);
+    return map;
   }, [articles]);
 
-  const topSubcategories = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const art of articles) {
-      for (const sub of getEffectiveSubcategories(art)) {
-        counts.set(sub, (counts.get(sub) ?? 0) + 1);
-      }
-    }
-    return Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 16);
+  // 1. Featured Article (prefer explicit featured flag or flagship article)
+  const featuredArticle = useMemo(() => {
+    const explicitlyFeatured = articles.find((a) => a.isFeatured && a.imageUrl);
+    if (explicitlyFeatured) return explicitlyFeatured;
+    const anyFeatured = articles.find((a) => a.isFeatured);
+    if (anyFeatured) return anyFeatured;
+    return (
+      articles.find((a) => a.id === 'feyli-kurds-overview') ??
+      articles.find((a) => a.imageUrl) ??
+      articles[0] ??
+      null
+    );
   }, [articles]);
+
+  // 2. Curated Personalities (6 distinct portraits, excluding featured)
+  const notablePersonalities = useMemo(() => {
+    return articles
+      .filter(
+        (a) =>
+          a.portal === 'الشخصيات والأعلام' &&
+          a.id !== featuredArticle?.id
+      )
+      .slice(0, 6);
+  }, [articles, featuredArticle]);
+
+  // 3. Latest Articles & Studies (6 deduplicated entries)
+  const latestArticles = useMemo(() => {
+    const shownIds = new Set<string>();
+    if (featuredArticle) shownIds.add(featuredArticle.id);
+    for (const p of notablePersonalities) shownIds.add(p.id);
+
+    return [...articles]
+      .filter((a) => !shownIds.has(a.id))
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
+      .slice(0, 6);
+  }, [articles, featuredArticle, notablePersonalities]);
+
+  const didYouKnowItems = useMemo(() => {
+    if (isEn) {
+      return [
+        {
+          articleId: 'jaafar-abdul-karim-al-asadi',
+          text: 'Baghdad’s historic Shorja Market and Al-Kifah Street were major commercial hubs built and shaped by Feyli Kurdish merchants during the 19th and 20th centuries.'
+        },
+        {
+          articleId: 'feyli-dialect-linguistics',
+          text: 'The Feyli Kurdish dialect preserves archaic linguistic roots linking Southern Kurdish communities across Baghdad, Diyala, Wasit, and Ilam.'
+        },
+        {
+          articleId: 'iraqi-high-tribunal-feyli-genocide-2010',
+          text: 'In November 2010, the Iraqi High Tribunal officially recognized the forced deportation and persecution of Feyli Kurds as a crime of genocide.'
+        }
+      ];
+    }
+    return [
+      {
+        articleId: 'shorja-market-baghdad',
+        text: 'سوق الشورجة وشارع الكفاح في بغداد شكّلا مركزاً تاريخياً رائداً للتجارة والصناعة التي أسهم في بنائها التجار الكرد الفيليون منذ القرن التاسع عشر.'
+      },
+      {
+        articleId: 'feyli-dialect-linguistics',
+        text: 'اللهجة الكردية الفيلية تحتفظ بجذور لغوية عريقة تربط الامتداد الثقافي والاجتماعي بين بغداد وديالى وواسط وإيلام ومناطق زاغروس.'
+      },
+      {
+        articleId: 'iraqi-high-tribunal-feyli-genocide-2010',
+        text: 'أصدرت المحكمة الجنائية العراقية العليا في تشرين الثاني 2010 قراراً تاريخياً اعترف رسمياً بأن جرائم التهجير القسري بحق الكرد الفيليين تُعد إبادة جماعية.'
+      }
+    ];
+  }, [isEn]);
+
+  const openEditQuoteModal = () => {
+    if (!quoteOfTheDay) return;
+    setEditingQuote(quoteOfTheDay);
+    setQText(quoteOfTheDay.text);
+    setQOriginalText(quoteOfTheDay.originalText ?? '');
+    setQAuthor(quoteOfTheDay.author ?? '');
+    setQSource(quoteOfTheDay.source ?? '');
+    setQTheme(quoteOfTheDay.theme);
+    setQIsPinned(Boolean(quoteOfTheDay.isPinned));
+  };
+
+  const handleQuoteSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!onSaveHeritageQuote || !qText.trim()) return;
+    setIsSavingQuote(true);
+    try {
+      const result = await onSaveHeritageQuote({
+        id: editingQuote?.id,
+        text: qText.trim(),
+        originalText: qOriginalText.trim(),
+        author: qAuthor.trim(),
+        source: qSource.trim(),
+        theme: qTheme,
+        isPinned: qIsPinned,
+        isActive: true,
+        scheduledDate: editingQuote?.scheduledDate ?? ''
+      });
+      if (result !== false) setEditingQuote(null);
+    } finally {
+      setIsSavingQuote(false);
+    }
+  };
+
+  const localizedFeatured = featuredArticle
+    ? getLocalizedArticle(featuredArticle, lang)
+    : null;
 
   return (
-    <div className="space-y-5">
-      {/* شريط تبويبات الصفحة على طراز ويكيبيديا العربية */}
-      <div className="border-b border-[#a2a9b1] pb-1.5 flex items-baseline justify-end gap-2">
-        <div className="flex items-center gap-4 text-xs">
+    <div className="space-y-8 sm:space-y-10">
+      {/* 1. Editorial Hero Banner — Clean, single focal entry, zero duplicated link bars */}
+      <section className="border-b border-[#eaecf0] pb-7 sm:pb-8">
+        <div className="max-w-3xl space-y-4">
+          <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#14866d]">
+            <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {isEn
+                ? 'Free Bilingual Historical & Cultural Archive'
+                : 'الموسوعة الحرة لتوثيق تاريخ وتراث وأعلام الكرد الفيليين'}
+            </span>
+          </div>
+
+          <h1 className="wiki-title text-3xl sm:text-4xl lg:text-[42px] font-bold text-[#202122] leading-[1.2] tracking-tight">
+            {isEn ? `Welcome to ${brand.name}` : `مرحباً بكم في ${brand.name}`}
+          </h1>
+
+          <p className="text-sm sm:text-base text-[#54595d] leading-relaxed">
+            {isEn
+              ? 'An open, peer-reviewed digital archive preserving Feyli Kurdish biographies, historic cities, tribal lineages, legal records, and linguistic heritage.'
+              : 'مرجع موسوعي حر يوثّق السير الذاتية والمدن التاريخية والعشائر والوثائق الرسمية واللهجة والتراث الثقافي للأكراد الفيليين بمصادر معتمدة.'}
+          </p>
+
+          {/* Compact unboxed metrics + 2 clear visitor actions */}
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs sm:text-[13px] text-[#54595d]">
+            <span>
+              <strong className="font-mono-tabular text-[#202122] font-bold">{articles.length}</strong>{' '}
+              {isEn ? 'documented articles' : 'مقالة موثّقة'}
+            </span>
+            <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
+            <span>
+              <strong className="font-mono-tabular text-[#202122] font-bold">{WIKI_PORTALS.length}</strong>{' '}
+              {isEn ? 'thematic portals' : 'بوابات رئيسية'}
+            </span>
+            <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
+            <span>
+              <strong className="font-mono-tabular text-[#202122] font-bold">
+                {FEYLI_DICTIONARY_METADATA.totalWords}
+              </strong>{' '}
+              {isEn ? 'Feyli lexical entries' : 'مفردة فيلية'}
+            </span>
+          </div>
+
+          {/* Smart Search Bar directly on the Home Page */}
+          <form
+            role="search"
+            aria-label={isEn ? 'Smart encyclopedia search' : 'البحث الذكي في الموسوعة'}
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!trimmedHomeQuery) return;
+              if (smartSearch.results.length === 1 && smartSearch.exactMatchExists) {
+                onOpenArticle(smartSearch.results[0].article.id);
+              } else if (smartSearch.results.length > 0 && onOpenSearch) {
+                onOpenSearch(trimmedHomeQuery);
+              }
+            }}
+            className="pt-1"
+          >
+            <div className="relative flex items-center">
+              <Search
+                className={`w-4 h-4 text-[#54595d] absolute pointer-events-none ${
+                  isRtl ? 'right-3.5' : 'left-3.5'
+                }`}
+                aria-hidden="true"
+              />
+              <input
+                type="search"
+                value={homeSearchQuery}
+                onChange={(e) => setHomeSearchQuery(e.target.value)}
+                placeholder={
+                  isEn
+                    ? 'Smart search across biographies, cities, tribes, or documents...'
+                    : 'ابحث ذكياً في الشخصيات، المدن، العشائر، أو الوثائق...'
+                }
+                aria-label={
+                  isEn
+                    ? 'Search encyclopedia articles'
+                    : 'ابحث عن مقالة في ويكي فيلي'
+                }
+                className={`w-full min-h-[44px] py-2.5 bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 focus:border-[#3366cc] focus:outline-none rounded-xs text-sm text-[#202122] dark:text-slate-100 placeholder:text-[#72777d] transition ${
+                  isRtl ? 'pr-10 pl-10' : 'pl-10 pr-10'
+                }`}
+              />
+              {trimmedHomeQuery && (
+                <button
+                  type="button"
+                  onClick={() => setHomeSearchQuery('')}
+                  aria-label={isEn ? 'Clear search' : 'مسح البحث'}
+                  className={`absolute p-1.5 text-[#72777d] hover:text-[#202122] dark:hover:text-slate-200 cursor-pointer ${
+                    isRtl ? 'left-2' : 'right-2'
+                  }`}
+                >
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+          </form>
+
+          {/* Interactive Smart Search Results & Missing Article Prompt */}
+          {trimmedHomeQuery.length > 0 && (
+            <div
+              aria-live="polite"
+              className="bg-[#f8f9fa] dark:bg-slate-900/90 border border-[#c8ccd1] dark:border-slate-700 rounded-xs overflow-hidden"
+            >
+              {smartSearch.results.length > 0 ? (
+                <div>
+                  <div className="px-4 py-2.5 border-b border-[#eaecf0] dark:border-slate-800 flex items-center justify-between gap-2 text-xs text-[#54595d] dark:text-slate-400">
+                    <span>
+                      {isEn
+                        ? `Smart search found ${smartSearch.results.length} matching article(s)`
+                        : `نتائج البحث الذكي (${smartSearch.results.length} مقالة مطابقة)`}
+                    </span>
+                    {onOpenSearch && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenSearch(trimmedHomeQuery)}
+                        className="text-[#3366cc] hover:underline font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                      >
+                        <span>{isEn ? 'Advanced Search' : 'البحث المتقدم'}</span>
+                        <FlowArrow className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+
+                  <ul className="divide-y divide-[#eaecf0] dark:divide-slate-800 bg-white dark:bg-slate-950/60">
+                    {smartSearch.results.map(({ article }) => {
+                      const loc = getLocalizedArticle(article, lang);
+                      return (
+                        <li key={article.id}>
+                          <a
+                            href={getArticlePath(article.id)}
+                            onClick={(e) => {
+                              if (shouldHandleClientNavigation(e)) {
+                                e.preventDefault();
+                                onOpenArticle(article.id);
+                              }
+                            }}
+                            className="block px-4 py-3 hover:bg-[#eaf3ff]/50 dark:hover:bg-slate-800/70 transition-colors"
+                          >
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="font-bold text-sm text-[#202122] dark:text-slate-100 hover:text-[#3366cc]">
+                                {loc.name}
+                              </span>
+                              <span className="text-[11px] font-medium text-[#14866d] shrink-0">
+                                {loc.portalLabel}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#54595d] dark:text-slate-400 line-clamp-1 mt-0.5">
+                              {loc.subtitle || stripWikitext(loc.summary)}
+                            </p>
+                          </a>
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  {!smartSearch.exactMatchExists && trimmedHomeQuery.length >= 2 && (
+                    <div className="px-4 py-3 border-t border-[#eaecf0] dark:border-slate-800 bg-[#f8f9fa] dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <p className="text-xs text-[#54595d] dark:text-slate-300 leading-relaxed">
+                        {isEn ? (
+                          <>
+                            Looking for a dedicated entry on <strong className="text-[#202122] dark:text-white">"{trimmedHomeQuery}"</strong>? Help expand the encyclopedia by adding it.
+                          </>
+                        ) : (
+                          <>
+                            لم تجد مقالة مخصصة بعنوان <strong className="text-[#202122] dark:text-white">«{trimmedHomeQuery}»</strong>؟ ساهم في توثيقها مباشرة في الموسوعة.
+                          </>
+                        )}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenNewArticle({
+                            initialTitle: trimmedHomeQuery,
+                            initialPortal: smartSearch.suggestedPortal
+                          })
+                        }
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 bg-[#14866d] hover:bg-[#0f6b57] text-white text-xs font-bold rounded-xs transition cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <FilePlus2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{isEn ? 'Add Missing Article' : 'أضف المقال المفقود'}</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="p-5 sm:p-6 bg-white dark:bg-slate-950/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="space-y-1.5 min-w-0">
+                    <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#14866d]">
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>{isEn ? 'Missing Encyclopedia Entry' : 'مقال غير موثّق بعد'}</span>
+                    </div>
+                    <h2 className="text-sm sm:text-base font-bold text-[#202122] dark:text-slate-100">
+                      {isEn
+                        ? `No article found for "${trimmedHomeQuery}" yet`
+                        : `لم يُعثر على مقالة حول «${trimmedHomeQuery}» بعد`}
+                    </h2>
+                    <p className="text-xs sm:text-[13px] text-[#54595d] dark:text-slate-400 leading-relaxed">
+                      {isEn
+                        ? 'Do you have historical notes, biographies, or reliable references about this topic? Start documenting it directly in Wiki Feyli.'
+                        : 'هل لديك معلومات أو مصادر موثوقة حول هذا الموضوع؟ يمكنك المبادرة بكتابته وتوثيقه مباشرة لإثراء موسوعة ويكي فيلي.'}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onOpenNewArticle({
+                        initialTitle: trimmedHomeQuery,
+                        initialPortal: smartSearch.suggestedPortal
+                      })
+                    }
+                    className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs sm:text-sm font-bold rounded-xs transition cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
+                  >
+                    <FilePlus2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{isEn ? 'Add Missing Article' : 'أضف المقال المفقود'}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Interactive Empty State when the encyclopedia currently has zero articles */}
+          {articles.length === 0 && !trimmedHomeQuery && (
+            <div
+              role="status"
+              className="p-5 sm:p-6 bg-[#f8f9fa] dark:bg-slate-900 border border-[#c8ccd1] dark:border-slate-700 rounded-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+            >
+              <div className="space-y-1">
+                <h2 className="text-sm sm:text-base font-bold text-[#202122] dark:text-slate-100">
+                  {isEn
+                    ? 'No documented articles are available yet'
+                    : 'لا توجد مقالات منشورة حالياً في الموسوعة'}
+                </h2>
+                <p className="text-xs sm:text-[13px] text-[#54595d] dark:text-slate-400 leading-relaxed">
+                  {isEn
+                    ? 'Be the first contributor to document a Feyli Kurdish biography, historic town, clan, or study.'
+                    : 'ابدأ الآن بإضافة أول مقالة موثقة لتأسيس أرشيف الشخصيات والمدن والعشائر والدراسات الفيلية.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onOpenNewArticle()}
+                className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs sm:text-sm font-bold rounded-xs transition cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
+              >
+                <FilePlus2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{isEn ? 'Add Missing Article' : 'أضف المقال المفقود'}</span>
+              </button>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-2">
+            <a
+              href={getDirectoryPath()}
+              onClick={(e) => {
+                if (shouldHandleClientNavigation(e)) {
+                  e.preventDefault();
+                  onOpenDirectory();
+                }
+              }}
+              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs sm:text-sm font-bold rounded-xs transition whitespace-nowrap"
+            >
+              <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{isEn ? 'Browse All Portals' : 'استكشف الفهرس والبوابات'}</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={() => onOpenNewArticle()}
+              className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] text-xs sm:text-sm font-semibold rounded-xs transition cursor-pointer whitespace-nowrap"
+            >
+              <FilePlus2 className="w-4 h-4 text-[#3366cc] shrink-0" aria-hidden="true" />
+              <span>{isEn ? 'Contribute an Article' : 'ساهم بكتابة مقالة'}</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Explore the 9 Portals — Spacious responsive grid (1 col phone, 2 col tablet, 3 col laptop) */}
+      <section aria-labelledby="home-portals-heading" className="space-y-4">
+        <div className="flex items-baseline justify-between gap-3">
+          <h2 id="home-portals-heading" className="wiki-title text-2xl font-bold text-[#202122]">
+            {isEn ? 'Explore the Portals' : 'بوابات الموسوعة'}
+          </h2>
           <a
             href={getDirectoryPath()}
             onClick={(e) => {
@@ -133,478 +546,457 @@ export function HomePageView({
                 onOpenDirectory();
               }
             }}
-            className="text-[#3366cc] hover:underline"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#3366cc] hover:underline whitespace-nowrap"
           >
-            فهرس المقالات
+            <span>{isEn ? 'Full index' : 'الفهرس الكامل'}</span>
+            <FlowArrow className="w-3.5 h-3.5" aria-hidden="true" />
           </a>
-          <button
-            type="button"
-            onClick={onOpenNewArticle}
-            className="text-[#3366cc] hover:underline cursor-pointer"
-          >
-            ساهم بمقالة
-          </button>
-        </div>
-      </div>
-
-      {/* صندوق الترحيب الرئيسي المطابق لترتيب ويكيبيديا العربية */}
-      <section className="bg-[#f9f9f9] border border-[#ddd] rounded-xs px-5 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="space-y-1">
-          <h1 className="wiki-title text-2xl sm:text-3xl font-bold text-[#202122]">
-            مرحباً بكم في {settings.siteName}،
-          </h1>
-          <p className="text-sm text-[#202122]">
-            الموسوعة الحرة للأكراد الفيليين التي توثق الأعلام، العشائر، الأماكن، الفنون،
-            الأحداث التاريخية، والإعلام والسياسة.
-          </p>
         </div>
 
-        <div className="md:text-left space-y-1.5 shrink-0 border-t md:border-t-0 pt-2 md:pt-0 border-[#eaecf0]">
-          <div className="text-xs text-[#202122]">
-            يضم ويكي فيلي حالياً{' '}
-            <a
-              href={getDirectoryPath()}
-              onClick={(e) => {
-                if (shouldHandleClientNavigation(e)) {
-                  e.preventDefault();
-                  onOpenDirectory();
-                }
-              }}
-              className="font-mono-tabular font-bold text-[#3366cc] hover:underline"
-            >
-              {articles.length}
-            </a>{' '}
-            مقالةً في{' '}
-            <strong className="font-mono-tabular">{WIKI_PORTALS.length}</strong> بوابات
-          </div>
-          <div className="flex flex-wrap md:justify-end items-center gap-2 text-xs text-[#3366cc]">
-            <a
-              href={getPortalPath('شخصيات وأعلام')}
-              onClick={(e) => {
-                if (shouldHandleClientNavigation(e)) {
-                  e.preventDefault();
-                  onSelectPortal('شخصيات وأعلام');
-                }
-              }}
-              className="hover:underline"
-            >
-              الشخصيات ({figureArticles.length})
-            </a>
-            <span className="text-[#a2a9b1]">·</span>
-            <a
-              href={getDirectoryPath()}
-              onClick={(e) => {
-                if (shouldHandleClientNavigation(e)) {
-                  e.preventDefault();
-                  onOpenDirectory();
-                }
-              }}
-              className="hover:underline"
-            >
-              دليل المقالات
-            </a>
-            <span className="text-[#a2a9b1]">·</span>
-            <button
-              type="button"
-              onClick={onOpenNewArticle}
-              className="font-bold hover:underline cursor-pointer"
-            >
-              أنشئ مقالة جديدة
-            </button>
-          </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3.5">
+          {WIKI_PORTALS.map((portal) => {
+            const Icon = PORTAL_ICON_MAP[portal.id] ?? BookOpen;
+            const count =
+              portal.id === 'القاموس والأمثال'
+                ? FEYLI_DICTIONARY_METADATA.totalWords
+                : portal.id === 'بوابة الفيديو والصور'
+                  ? mediaGalleryCount
+                  : (portalCounts.get(portal.id) ?? 0);
+            const countSuffix =
+              portal.id === 'القاموس والأمثال'
+                ? isEn
+                  ? 'words'
+                  : 'مفردة'
+                : portal.id === 'بوابة الفيديو والصور'
+                  ? isEn
+                    ? 'items'
+                    : 'مادة'
+                  : isEn
+                    ? 'entries'
+                    : 'مقالة';
+
+            return (
+              <a
+                key={portal.id}
+                href={getPortalPath(portal.id)}
+                onClick={(e) => {
+                  if (shouldHandleClientNavigation(e)) {
+                    e.preventDefault();
+                    onSelectPortal(portal.id);
+                  }
+                }}
+                className="group bg-white border border-[#eaecf0] hover:border-[#3366cc] rounded-xs p-4 flex items-start gap-3.5 transition-colors"
+              >
+                <div className="w-10 h-10 rounded-xs bg-[#f8f9fa] group-hover:bg-[#eaf3ff] border border-[#eaecf0] flex items-center justify-center shrink-0 transition-colors">
+                  <Icon className="w-5 h-5 text-[#3366cc]" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h3 className="font-bold text-sm text-[#202122] group-hover:text-[#3366cc] transition-colors truncate">
+                      {translatePortalLabel(portal.id, lang)}
+                    </h3>
+                    <span className="font-mono-tabular text-[11px] text-[#72777d] shrink-0">
+                      {count} {countSuffix}
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#54595d] leading-relaxed line-clamp-2">
+                    {translatePortalDescription(portal.id, lang, portal.description)}
+                  </p>
+                </div>
+              </a>
+            );
+          })}
         </div>
       </section>
 
-      {/* تخطيط العمودين الكلاسيكي لويكيبيديا العربية */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* العمود الأيمن (~58%): مقالة مختارة + في العشائر والأماكن + أعلام فيليون */}
-        <div className="lg:col-span-7 space-y-4">
-          {/* 1. مقالة مختارة (الإطار الأزرق الفاتح الكلاسيكي لويكيبيديا) */}
-          {featuredArticle && (
-            <section className="border border-[#a7d7f9] bg-white rounded-xs overflow-hidden">
-              <div className="bg-[#cedff2] border-b border-[#a7d7f9] px-3.5 py-2 flex items-center justify-between">
-                <h2 className="wiki-title text-lg font-bold text-[#202122] flex items-center gap-2">
-                  <Award className="w-4 h-4 text-[#2a4b8d]" aria-hidden="true" />
-                  <span>مقالة مختارة</span>
-                </h2>
+      {/* 3. Featured Reading & Daily Heritage Split (12-col desktop, stacked on mobile/tablet) */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        {/* Lead Featured Article (7 cols) */}
+        {featuredArticle && localizedFeatured && (
+          <article className="lg:col-span-7 bg-[#f8f9fa] border border-[#eaecf0] rounded-xs overflow-hidden flex flex-col">
+            {featuredArticle.imageUrl && (
+              <a
+                href={getArticlePath(featuredArticle.id)}
+                onClick={(e) => {
+                  if (shouldHandleClientNavigation(e)) {
+                    e.preventDefault();
+                    onOpenArticle(featuredArticle.id);
+                  }
+                }}
+                className="block aspect-[16/9] w-full overflow-hidden bg-[#eaecf0]"
+              >
+                <img
+                  src={featuredArticle.imageUrl}
+                  alt={localizedFeatured.name}
+                  className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
+                />
+              </a>
+            )}
+            <div className="p-5 sm:p-6 space-y-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#14866d]">
+                <span>{isEn ? 'Featured Reading' : 'مقالة مختارة'}</span>
+                <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
+                <span className="text-[#54595d] font-normal">{localizedFeatured.portalLabel}</span>
+              </div>
+
+              <h2 className="wiki-title text-2xl sm:text-[26px] font-bold text-[#202122] leading-snug">
                 <a
-                  href={getPortalPath(featuredArticle.portal)}
+                  href={getArticlePath(featuredArticle.id)}
                   onClick={(e) => {
                     if (shouldHandleClientNavigation(e)) {
                       e.preventDefault();
-                      onSelectPortal(featuredArticle.portal);
+                      onOpenArticle(featuredArticle.id);
                     }
                   }}
-                  className="text-xs text-[#2a4b8d] hover:underline"
+                  className="hover:text-[#3366cc] transition-colors"
                 >
-                  بوابة {featuredArticle.portal}
+                  {localizedFeatured.name}
+                </a>
+              </h2>
+
+              <p className="text-sm text-[#54595d] leading-relaxed line-clamp-3">
+                {stripWikitext(localizedFeatured.summary)}
+              </p>
+
+              <div className="pt-1">
+                <a
+                  href={getArticlePath(featuredArticle.id)}
+                  onClick={(e) => {
+                    if (shouldHandleClientNavigation(e)) {
+                      e.preventDefault();
+                      onOpenArticle(featuredArticle.id);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#3366cc] hover:underline"
+                >
+                  <span>{isEn ? 'Read full article' : 'اقرأ المقالة كاملة'}</span>
+                  <FlowArrow className="w-4 h-4" aria-hidden="true" />
                 </a>
               </div>
+            </div>
+          </article>
+        )}
 
-              <div className="p-4 space-y-3 text-sm leading-relaxed text-[#202122]">
-                <div className="flex flex-col sm:flex-row gap-4 items-start">
-                  <div className="shrink-0">
-                    <PortraitMedallion
-                      articleId={featuredArticle.id}
-                      initials={featuredArticle.initials}
-                      name={featuredArticle.name}
-                      tone={featuredArticle.accentTone}
-                      imageUrl={featuredArticle.imageUrl}
-                      size="md"
-                    />
-                  </div>
-                  <div className="space-y-1.5 flex-1">
-                    <p>
-                      <a
-                        href={getArticlePath(featuredArticle.id)}
-                        onClick={(e) => {
-                          if (shouldHandleClientNavigation(e)) {
-                            e.preventDefault();
-                            onOpenArticle(featuredArticle.id);
-                          }
-                        }}
-                        className="font-bold text-[#3366cc] hover:underline"
-                      >
-                        {featuredArticle.name}
-                      </a>
-                      {featuredTagline ? ` (${featuredTagline})` : ''} —{' '}
-                      {featuredArticle.subtitle}.{' '}
-                      {stripWikitext(featuredArticle.summary)}
-                    </p>
-                  </div>
+        {/* Right/End Column: Quote of the Day + Did You Know? (5 cols) */}
+        <div className="lg:col-span-5 space-y-5">
+          {quoteOfTheDay && (
+            <section className="bg-white border border-[#eaecf0] rounded-xs p-5 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#14866d]">
+                  <Quote className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>{isEn ? 'Feyli Proverb of the Day' : 'مَثَل واقتباس اليوم'}</span>
                 </div>
+                {isAdminSession && onSaveHeritageQuote && (
+                  <button
+                    type="button"
+                    onClick={openEditQuoteModal}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#3366cc] hover:underline cursor-pointer"
+                  >
+                    <Edit3 className="w-3 h-3" aria-hidden="true" />
+                    <span>{isEn ? 'Edit' : 'تعديل'}</span>
+                  </button>
+                )}
+              </div>
 
-                {featuredArticle.sections[0] && (
-                  <p className="text-[13px] text-[#54595d] line-clamp-3 border-t border-[#eaecf0] pt-2.5">
-                    <strong className="text-[#202122]">
-                      {featuredArticle.sections[0].title}:
-                    </strong>{' '}
-                    {stripWikitext(featuredArticle.sections[0].content)}
+              <blockquote className="space-y-2">
+                {quoteOfTheDay.originalText && (
+                  <p className="wiki-title text-xl font-bold text-[#202122] leading-relaxed">
+                    «{quoteOfTheDay.originalText}»
                   </p>
                 )}
+                <p
+                  className={
+                    quoteOfTheDay.originalText
+                      ? 'text-xs sm:text-sm text-[#54595d] leading-relaxed'
+                      : 'wiki-title text-xl font-bold text-[#202122] leading-relaxed'
+                  }
+                >
+                  {quoteOfTheDay.originalText ? quoteOfTheDay.text : `«${quoteOfTheDay.text}»`}
+                </p>
+              </blockquote>
 
-                <div className="pt-1 flex items-center justify-between text-xs">
-                  <span className="text-[#54595d]">{featuredFooterMeta}</span>
-                  <a
-                    href={getArticlePath(featuredArticle.id)}
-                    onClick={(e) => {
-                      if (shouldHandleClientNavigation(e)) {
-                        e.preventDefault();
-                        onOpenArticle(featuredArticle.id);
-                      }
-                    }}
-                    className="font-bold text-[#3366cc] hover:underline"
-                  >
-                    اقرأ المقالة كاملة...
-                  </a>
+              {(quoteOfTheDay.author || quoteOfTheDay.source) && (
+                <div className="text-[11px] text-[#72777d] pt-1 border-t border-[#eaecf0]">
+                  {[quoteOfTheDay.author, quoteOfTheDay.source].filter(Boolean).join(' · ')}
                 </div>
-              </div>
+              )}
             </section>
           )}
 
-          {/* 2. في العشائر والأماكن والفنون والأحداث (الإطار الأخضر الفاتح الكلاسيكي لويكيبيديا) */}
-          <section className="border border-[#a3bfb1] bg-white rounded-xs overflow-hidden">
-            <div className="bg-[#cef2e0] border-b border-[#a3bfb1] px-3.5 py-2 flex items-center justify-between">
-              <h2 className="wiki-title text-lg font-bold text-[#202122] flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#14866d]" aria-hidden="true" />
-                <span>من العشائر والأماكن والفنون والأحداث</span>
-              </h2>
-              <a
-                href={getDirectoryPath()}
-                onClick={(e) => {
-                  if (shouldHandleClientNavigation(e)) {
-                    e.preventDefault();
-                    onOpenDirectory();
-                  }
-                }}
-                className="text-xs text-[#14866d] hover:underline"
-              >
-                المزيد
-              </a>
+          <section className="bg-white border border-[#eaecf0] rounded-xs p-5 space-y-3">
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3366cc]">
+              <Lightbulb className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>{isEn ? 'Did You Know?' : 'هل تعلم؟'}</span>
             </div>
 
-            <div className="p-4">
-              <ul className="space-y-3 text-[13.5px] leading-relaxed text-[#202122]">
-                {secondaryHighlights.map((item) => (
-                  <li key={item.id} className="flex items-start gap-2">
-                    <span className="text-[#14866d] font-bold mt-0.5">•</span>
-                    <div>
+            <ul className="space-y-3 text-xs sm:text-[13px] text-[#202122] leading-relaxed">
+              {didYouKnowItems.map((item) => {
+                const exists = articles.some((a) => a.id === item.articleId);
+                return (
+                  <li
+                    key={item.articleId}
+                    className="flex items-start gap-2.5 pb-2.5 border-b border-[#eaecf0] last:border-b-0 last:pb-0"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full bg-[#14866d] mt-2 shrink-0"
+                    />
+                    {exists ? (
                       <a
-                        href={getArticlePath(item.id)}
+                        href={getArticlePath(item.articleId)}
                         onClick={(e) => {
                           if (shouldHandleClientNavigation(e)) {
                             e.preventDefault();
-                            onOpenArticle(item.id);
+                            onOpenArticle(item.articleId);
                           }
                         }}
-                        className="font-bold text-[#3366cc] hover:underline"
+                        className="hover:text-[#3366cc] transition-colors"
                       >
-                        {item.name}
-                      </a>{' '}
-                      <span className="text-xs text-[#54595d]">({item.portal}):</span>{' '}
-                      <span>{stripWikitext(item.summary)}</span>
-                    </div>
+                        {item.text}
+                      </a>
+                    ) : (
+                      <span>{item.text}</span>
+                    )}
                   </li>
-                ))}
-              </ul>
-            </div>
-          </section>
-
-          {/* 3. من أعلام الكرد الفيليين (الإطار الكريمي الكلاسيكي لويكيبيديا) */}
-          <section className="border border-[#dad2ba] bg-white rounded-xs overflow-hidden">
-            <div className="bg-[#faecc8] border-b border-[#dad2ba] px-3.5 py-2 flex items-center justify-between">
-              <h2 className="wiki-title text-lg font-bold text-[#202122] flex items-center gap-2">
-                <Users className="w-4 h-4 text-[#7c5800]" aria-hidden="true" />
-                <span>أعلام وشخصيات فيلية موثقة</span>
-              </h2>
-              <a
-                href={getPortalPath('شخصيات وأعلام')}
-                onClick={(e) => {
-                  if (shouldHandleClientNavigation(e)) {
-                    e.preventDefault();
-                    onSelectPortal('شخصيات وأعلام');
-                  }
-                }}
-                className="text-xs text-[#7c5800] hover:underline"
-              >
-                كل الأعلام ({figureArticles.length})
-              </a>
-            </div>
-
-            <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {figureArticles.map((fig) => {
-                const lifespan = formatPersonLifespan(fig);
-                return (
-                  <a
-                    key={fig.id}
-                    href={getArticlePath(fig.id)}
-                    onClick={(e) => {
-                      if (shouldHandleClientNavigation(e)) {
-                        e.preventDefault();
-                        onOpenArticle(fig.id);
-                      }
-                    }}
-                    className="text-right p-2.5 border border-[#eaecf0] hover:border-[#3366cc] hover:bg-[#f8f9fa] rounded-xs transition flex items-center gap-2.5"
-                  >
-                    <PortraitMedallion
-                      articleId={fig.id}
-                      initials={fig.initials}
-                      name={fig.name}
-                      tone={fig.accentTone}
-                      imageUrl={fig.imageUrl}
-                      size="sm"
-                    />
-                    <div className="min-w-0">
-                      <div className="font-bold text-xs text-[#3366cc] truncate">
-                        {fig.name}
-                      </div>
-                      <div className="text-[11px] text-[#54595d] truncate">
-                        {fig.field}
-                        {lifespan ? ` · ${lifespan}` : ''}
-                      </div>
-                    </div>
-                  </a>
                 );
               })}
-            </div>
+            </ul>
           </section>
         </div>
+      </section>
 
-        {/* العمود الأيسر (~42%): بوابات ويكي فيلي + أحدث المقالات المحدثة */}
-        <div className="lg:col-span-5 space-y-4 text-[14px] leading-[1.6]">
-          {/* 1. بوابات الموسوعة (الإطار البنفسجي الفاتح الكلاسيكي لويكيبيديا) */}
-          <section className="border border-[#afa3bf] bg-white rounded-xs overflow-hidden">
-            <div className="bg-[#ddcef2] border-b border-[#afa3bf] px-3.5 py-2 flex items-center justify-between">
-              <h2 className="wiki-title text-[18px] leading-[1.35] font-bold text-[#202122] flex items-center gap-2">
-                <Compass className="w-4 h-4 text-[#4c3775]" aria-hidden="true" />
-                <span>بوابات ويكي فيلي</span>
-              </h2>
-              <span className="text-xs leading-[1.5] text-[#4c3775] font-mono-tabular">
-                {WIKI_PORTALS.length} بوابات
-              </span>
-            </div>
-
-            <div className="p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {WIKI_PORTALS.map((portal) => {
-                const Icon = PORTAL_ICONS[portal.id];
-                const count = articles.filter((a) => a.portal === portal.id).length;
-                return (
-                  <a
-                    key={portal.id}
-                    href={getPortalPath(portal.id)}
-                    onClick={(e) => {
-                      if (shouldHandleClientNavigation(e)) {
-                        e.preventDefault();
-                        onSelectPortal(portal.id);
-                      }
-                    }}
-                    className="text-right p-3 bg-[#f8f9fa] hover:bg-[#eaf3ff] border border-[#eaecf0] hover:border-[#3366cc] rounded-xs transition flex items-start gap-2.5 group"
-                  >
-                    <Icon
-                      className="w-4 h-4 text-[#3366cc] shrink-0 mt-1"
-                      aria-hidden="true"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1.5">
-                        <span className="font-bold text-[13.5px] leading-[1.4] text-[#3366cc] group-hover:underline truncate">
-                          {portal.shortLabel}
-                        </span>
-                        <span className="font-mono-tabular text-xs leading-[1.4] text-[#54595d]">
-                          ({count})
-                        </span>
-                      </div>
-                      <p className="text-[12.5px] text-[#54595d] line-clamp-2 mt-1 leading-[1.6]">
-                        {portal.description}
-                      </p>
-                    </div>
-                  </a>
-                );
-              })}
-            </div>
-          </section>
-
-          {/* 2. أحدث التحديثات والمقالات (الإطار الأزرق الرمادي لويكيبيديا) */}
-          <section className="border border-[#c8ccd1] bg-white rounded-xs overflow-hidden">
-            <div className="bg-[#eaecf0] border-b border-[#c8ccd1] px-3.5 py-2 flex items-center justify-between">
-              <h2 className="wiki-title text-[18px] leading-[1.35] font-bold text-[#202122] flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-[#202122]" aria-hidden="true" />
-                <span>أحدث المقالات والتحديثات</span>
-              </h2>
-              <a
-                href={getDirectoryPath()}
-                onClick={(e) => {
-                  if (shouldHandleClientNavigation(e)) {
-                    e.preventDefault();
-                    onOpenDirectory();
-                  }
-                }}
-                className="text-xs leading-[1.5] text-[#3366cc] hover:underline"
-              >
-                عرض الكل
-              </a>
-            </div>
-
-            <div className="divide-y divide-[#eaecf0] text-[13.5px] leading-[1.55]">
-              {recentlyUpdated.map((art) => (
-                <div
-                  key={art.id}
-                  className="px-3.5 py-3 flex items-center justify-between gap-3 hover:bg-[#f8f9fa]"
-                >
-                  <div className="min-w-0">
-                    <a
-                      href={getArticlePath(art.id)}
-                      onClick={(e) => {
-                        if (shouldHandleClientNavigation(e)) {
-                          e.preventDefault();
-                          onOpenArticle(art.id);
-                        }
-                      }}
-                      className="font-bold text-[13.5px] leading-[1.45] text-[#3366cc] hover:underline text-right truncate block"
-                    >
-                      {art.name}
-                    </a>
-                    <div className="text-xs leading-[1.5] text-[#54595d] truncate mt-0.5">
-                      {art.portal} · {art.field}
-                    </div>
-                  </div>
-                  <span className="font-mono-tabular text-xs leading-[1.5] text-[#54595d] shrink-0">
-                    {art.updatedAt}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* 3. دعوة المشاركة على طراز ويكيبيديا */}
-          <section className="border border-[#a2a9b1] bg-[#f8f9fa] rounded-xs p-4 space-y-2.5 text-[13.5px] leading-[1.65]">
-            <h2 className="wiki-title text-[17px] leading-[1.35] font-bold text-[#202122]">
-              شارك في توثيق الذاكرة الفيلية
+      {/* 4. Curated Discovery — Notable Personalities (6 cards, zero duplication) */}
+      {notablePersonalities.length > 0 && (
+        <section aria-labelledby="home-personalities-heading" className="space-y-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="home-personalities-heading" className="wiki-title text-2xl font-bold text-[#202122]">
+              {isEn ? 'Notable Personalities' : 'أعلام وشخصيات فيلية'}
             </h2>
-            <p className="text-[#54595d] leading-[1.65]">
-              تعتمد موسوعة {settings.siteName} على مساهمات الباحثين والكتّاب في توثيق السير
-              والعشائر والأماكن والفنون، وتخضع المساهمات لمراجعة الأعضاء لضمان الدقة.
-            </p>
-            <div className="pt-1 flex items-center gap-3 text-[13px] leading-[1.5]">
-              <button
-                type="button"
-                onClick={onOpenNewArticle}
-                className="text-[#3366cc] font-bold hover:underline cursor-pointer"
-              >
-                + أنشئ مقالة جديدة
-              </button>
-              <span className="text-[#a2a9b1]">·</span>
-              <a
-                href={getDirectoryPath()}
-                onClick={(e) => {
-                  if (shouldHandleClientNavigation(e)) {
-                    e.preventDefault();
-                    onOpenDirectory();
-                  }
-                }}
-                className="text-[#3366cc] hover:underline"
-              >
-                تصفح الفهرس
-              </a>
-            </div>
-          </section>
-        </div>
-      </div>
+            <a
+              href={getPortalPath('الشخصيات والأعلام')}
+              onClick={(e) => {
+                if (shouldHandleClientNavigation(e)) {
+                  e.preventDefault();
+                  onSelectPortal('الشخصيات والأعلام');
+                }
+              }}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#3366cc] hover:underline whitespace-nowrap"
+            >
+              <span>{isEn ? 'View all biographies' : 'جميع الشخصيات'}</span>
+              <FlowArrow className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+          </div>
 
-      {/* شريط التصنيفات الرئيسية والفرعية أسفل الصفحة الرئيسية (روابط SEO مستقلة) */}
-      <section className="border border-[#a2a9b1] bg-[#f8f9fa] rounded-xs p-3.5 text-xs space-y-2.5">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-bold text-[#202122] inline-flex items-center gap-1.5 ml-1">
-            <FolderTree className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
-            <span>تصنيفات الموسوعة:</span>
-          </span>
-          {topCategories.map(([cat, count], idx) => (
-            <React.Fragment key={cat}>
-              <a
-                href={getCategoryPath(cat)}
-                onClick={(e) => {
-                  if (shouldHandleClientNavigation(e)) {
-                    e.preventDefault();
-                    onSelectCategory(cat);
-                  }
-                }}
-                className="text-[#3366cc] hover:underline"
-              >
-                {cat} <span className="font-mono-tabular">({count})</span>
-              </a>
-              {idx < topCategories.length - 1 && (
-                <span className="text-[#a2a9b1]">·</span>
-              )}
-            </React.Fragment>
-          ))}
-        </div>
-
-        {topSubcategories.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 border-t border-[#eaecf0] pt-2.5">
-            <span className="font-bold text-[#14866d] inline-flex items-center gap-1.5 ml-1">
-              <span>التصنيفات الفرعية:</span>
-            </span>
-            {topSubcategories.map(([sub, count], idx) => (
-              <React.Fragment key={sub}>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {notablePersonalities.map((person) => {
+              const loc = getLocalizedArticle(person, lang);
+              return (
                 <a
-                  href={getSubcategoryPath(sub)}
+                  key={person.id}
+                  href={getArticlePath(person.id)}
                   onClick={(e) => {
                     if (shouldHandleClientNavigation(e)) {
                       e.preventDefault();
-                      onSelectSubcategory(sub);
+                      onOpenArticle(person.id);
                     }
                   }}
-                  className="text-[#14866d] hover:underline"
+                  className="group bg-white border border-[#eaecf0] hover:border-[#3366cc] rounded-xs p-3.5 flex items-center gap-3.5 transition-colors"
                 >
-                  {sub} <span className="font-mono-tabular">({count})</span>
+                  <PortraitMedallion
+                    articleId={person.id}
+                    initials={person.initials}
+                    name={loc.name}
+                    tone={person.accentTone}
+                    imageUrl={person.imageUrl}
+                    size="md"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <h3 className="font-bold text-sm text-[#202122] group-hover:text-[#3366cc] transition-colors truncate">
+                      {loc.name}
+                    </h3>
+                    <p className="text-xs text-[#54595d] line-clamp-1 mt-0.5">{loc.subtitle}</p>
+                    <span className="inline-block text-[11px] text-[#72777d] mt-1 truncate max-w-full">
+                      {loc.field}
+                    </span>
+                  </div>
                 </a>
-                {idx < topSubcategories.length - 1 && (
-                  <span className="text-[#a2a9b1]">·</span>
-                )}
-              </React.Fragment>
-            ))}
+              );
+            })}
           </div>
-        )}
-      </section>
+        </section>
+      )}
+
+      {/* 5. Latest Documented Entries & Studies (Clean scannable rows, strictly deduplicated) */}
+      {latestArticles.length > 0 && (
+        <section aria-labelledby="home-latest-heading" className="space-y-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="home-latest-heading" className="wiki-title text-2xl font-bold text-[#202122]">
+              {isEn ? 'Latest Studies & Entries' : 'أحدث الدراسات والمقالات'}
+            </h2>
+            <a
+              href={getDirectoryPath()}
+              onClick={(e) => {
+                if (shouldHandleClientNavigation(e)) {
+                  e.preventDefault();
+                  onOpenDirectory();
+                }
+              }}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#3366cc] hover:underline whitespace-nowrap"
+            >
+              <span>{isEn ? 'Browse all' : 'تصفح الكل'}</span>
+              <FlowArrow className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+          </div>
+
+          <div className="bg-white border border-[#eaecf0] rounded-xs divide-y divide-[#eaecf0]">
+            {latestArticles.map((art) => {
+              const loc = getLocalizedArticle(art, lang);
+              return (
+                <a
+                  key={art.id}
+                  href={getArticlePath(art.id)}
+                  onClick={(e) => {
+                    if (shouldHandleClientNavigation(e)) {
+                      e.preventDefault();
+                      onOpenArticle(art.id);
+                    }
+                  }}
+                  className="group flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-4 px-4 py-3.5 hover:bg-[#f8f9fa] transition-colors"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <h3 className="font-bold text-sm text-[#202122] group-hover:text-[#3366cc] transition-colors truncate">
+                      {loc.name}
+                    </h3>
+                    <p className="text-xs text-[#54595d] line-clamp-1">
+                      {stripWikitext(loc.summary)}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 text-[11px] text-[#72777d] shrink-0 whitespace-nowrap">
+                    <span className="text-[#14866d] font-medium">{loc.portalLabel}</span>
+                    {art.updatedAt && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="inline-flex items-center gap-1 font-mono-tabular">
+                          <Clock3 className="w-3 h-3" aria-hidden="true" />
+                          {art.updatedAt.slice(0, 10)}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                </a>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Admin Modal: Edit Quote of the Day */}
+      {editingQuote && isAdminSession && onSaveHeritageQuote && (
+        <div
+          className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setEditingQuote(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-lg bg-white border border-[#a2a9b1] rounded-xs p-5 shadow-xl space-y-4"
+          >
+            <div className="flex items-center justify-between border-b border-[#eaecf0] pb-3">
+              <h3 className="font-bold text-base text-[#202122]">
+                {isEn ? 'Edit Proverb of the Day' : 'تعديل اقتباس ومثل اليوم'}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setEditingQuote(null)}
+                aria-label={isEn ? 'Close' : 'إغلاق'}
+                className="p-1 text-[#54595d] hover:text-[#202122] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleQuoteSubmit} className="space-y-3 text-xs">
+              <div>
+                <label className="block font-semibold text-[#202122] mb-1">
+                  {isEn ? 'Original Feyli Text (Optional)' : 'النص باللهجة الفيلية (اختياري)'}
+                </label>
+                <input
+                  type="text"
+                  value={qOriginalText}
+                  onChange={(e) => setQOriginalText(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#a2a9b1] rounded-xs"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#202122] mb-1">
+                  {isEn ? 'Quote / Translation *' : 'النص أو الترجمة العربية *'}
+                </label>
+                <textarea
+                  required
+                  rows={2}
+                  value={qText}
+                  onChange={(e) => setQText(e.target.value)}
+                  className="w-full px-3 py-2 border border-[#a2a9b1] rounded-xs"
+                />
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-semibold text-[#202122] mb-1">
+                    {isEn ? 'Theme' : 'الموضوع'}
+                  </label>
+                  <select
+                    value={qTheme}
+                    onChange={(e) => setQTheme(e.target.value as HeritageQuoteTheme)}
+                    className="w-full px-3 py-2 border border-[#a2a9b1] rounded-xs"
+                  >
+                    {HERITAGE_QUOTE_THEMES.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-[#202122] mb-1">
+                    {isEn ? 'Author / Source' : 'القائل أو المصدر'}
+                  </label>
+                  <input
+                    type="text"
+                    value={qSource}
+                    onChange={(e) => setQSource(e.target.value)}
+                    className="w-full px-3 py-2 border border-[#a2a9b1] rounded-xs"
+                  />
+                </div>
+              </div>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={qIsPinned}
+                  onChange={(e) => setQIsPinned(e.target.checked)}
+                />
+                <span>{isEn ? 'Pin as today’s proverb' : 'تثبيت كمثل اليوم الحالي'}</span>
+              </label>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setEditingQuote(null)}
+                  className="px-3.5 py-2 border border-[#c8ccd1] rounded-xs font-semibold cursor-pointer"
+                >
+                  {isEn ? 'Cancel' : 'إلغاء'}
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingQuote}
+                  className="px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] text-white rounded-xs font-bold cursor-pointer disabled:opacity-60"
+                >
+                  {isSavingQuote ? (isEn ? 'Saving...' : 'جاري الحفظ...') : isEn ? 'Save' : 'حفظ التعديل'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

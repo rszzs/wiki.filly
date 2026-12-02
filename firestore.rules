@@ -47,12 +47,24 @@ service cloud.firestore {
 
     function isValidPortal(portal) {
       return portal in [
-        'شخصيات وأعلام',
-        'عشائر وأنساب',
-        'فنون وثقافة',
-        'أماكن ومدن',
-        'أحداث تاريخية',
-        'إعلام وسياسة'
+        'المقالات والدراسات',
+        'الشخصيات والأعلام',
+        'المدن والمعالم والأسواق',
+        'العشائر والأنساب',
+        'الوثائق والقرارات',
+        'بوابة الشهداء',
+        'بوابة الفيديو والصور',
+        'الخط الزمني',
+        'القاموس والأمثال'
+      ];
+    }
+
+    function isValidMediaSubcategory(subcat) {
+      return subcat in [
+        'صور تاريخية ووثائقية',
+        'مقاطع فيديو وتقارير',
+        'معرض المدن والمعالم',
+        'التراث والفنون الشعبية'
       ];
     }
 
@@ -80,7 +92,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'name', 'subtitle', 'portal', 'articleType', 'summary', 'field',
           'activeYears', 'birthDate', 'deathDate', 'birthDeath', 'birthplace',
-          'clanAffiliation', 'geographicLocation', 'administrativeRegion',
+          'clanAffiliation', 'geographicLocation', 'administrativeRegion', 'historicalAdminDivision',
           'coordinates', 'populationEstimate', 'relatedClans', 'historicalEra',
           'notableWorks', 'infoboxRows', 'imageUrl', 'imageCaption',
           'categories', 'subcategories', 'isStub', 'needsSources', 'isFeatured', 'sections', 'references'
@@ -99,6 +111,7 @@ service cloud.firestore {
         && (!('clanAffiliation' in data) || (data.clanAffiliation is string && data.clanAffiliation.size() <= 160))
         && (!('geographicLocation' in data) || (data.geographicLocation is string && data.geographicLocation.size() <= 300))
         && (!('administrativeRegion' in data) || (data.administrativeRegion is string && data.administrativeRegion.size() <= 240))
+        && (!('historicalAdminDivision' in data) || (data.historicalAdminDivision is string && data.historicalAdminDivision.size() <= 200))
         && (!('coordinates' in data) || (data.coordinates is string && data.coordinates.size() <= 80))
         && (!('populationEstimate' in data) || (data.populationEstimate is string && data.populationEstimate.size() <= 160))
         && (!('relatedClans' in data) || (data.relatedClans is string && data.relatedClans.size() <= 400))
@@ -127,7 +140,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'name', 'subtitle', 'portal', 'articleType', 'summary', 'field',
           'activeYears', 'birthDate', 'deathDate', 'birthDeath', 'birthplace',
-          'clanAffiliation', 'geographicLocation', 'administrativeRegion',
+          'clanAffiliation', 'geographicLocation', 'administrativeRegion', 'historicalAdminDivision',
           'coordinates', 'populationEstimate', 'relatedClans', 'historicalEra',
           'notableWorks', 'infoboxRows', 'imageUrl', 'imageCaption',
           'categories', 'subcategories', 'isStub', 'needsSources', 'isFeatured', 'sections', 'references', 'initials', 'accentTone',
@@ -150,6 +163,7 @@ service cloud.firestore {
         && (!('clanAffiliation' in data) || (data.clanAffiliation is string && data.clanAffiliation.size() <= 160))
         && (!('geographicLocation' in data) || (data.geographicLocation is string && data.geographicLocation.size() <= 300))
         && (!('administrativeRegion' in data) || (data.administrativeRegion is string && data.administrativeRegion.size() <= 240))
+        && (!('historicalAdminDivision' in data) || (data.historicalAdminDivision is string && data.historicalAdminDivision.size() <= 200))
         && (!('coordinates' in data) || (data.coordinates is string && data.coordinates.size() <= 80))
         && (!('populationEstimate' in data) || (data.populationEstimate is string && data.populationEstimate.size() <= 160))
         && (!('relatedClans' in data) || (data.relatedClans is string && data.relatedClans.size() <= 400))
@@ -277,6 +291,92 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidQuoteTheme(theme) {
+      return theme in [
+        'أدب وشعر',
+        'أمثال وحكم',
+        'هوره وموسيقى',
+        'ذاكرة وتاريخ',
+        'قيم ومجتمع'
+      ];
+    }
+
+    function isValidHeritageQuote(data, expectedId) {
+      return data.keys().hasAll([
+          'id', 'text', 'author', 'source', 'theme',
+          'isActive', 'isPinned', 'scheduledDate',
+          'updatedBy', 'updatedAtDisplay', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'text', 'originalText', 'author', 'source', 'theme',
+          'isActive', 'isPinned', 'scheduledDate',
+          'updatedBy', 'updatedAtDisplay', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == expectedId
+        && data.text is string && data.text.size() >= 5 && data.text.size() <= 1200
+        && (!('originalText' in data) || (data.originalText is string && data.originalText.size() <= 600))
+        && data.author is string && data.author.size() >= 2 && data.author.size() <= 160
+        && data.source is string && data.source.size() <= 240
+        && isValidQuoteTheme(data.theme)
+        && data.isActive is bool
+        && data.isPinned is bool
+        && data.scheduledDate is string
+        && data.scheduledDate.size() <= 16
+        && (data.scheduledDate == '' || data.scheduledDate.matches('^\\d{4}-\\d{2}-\\d{2}$'))
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 120
+        && data.updatedAtDisplay is string && data.updatedAtDisplay.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPortalTaxonomy(data, expectedId) {
+      return data.keys().hasAll([
+          'id', 'portal', 'mainCategories', 'subcategories',
+          'updatedBy', 'updatedAtDisplay', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'portal', 'mainCategories', 'subcategories',
+          'updatedBy', 'updatedAtDisplay', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id.size() <= 64
+        && data.id == expectedId
+        && isValidPortal(data.portal)
+        && isValidBoundedStringList(data.mainCategories, 40)
+        && isValidBoundedStringList(data.subcategories, 40)
+        && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 120
+        && data.updatedAtDisplay is string && data.updatedAtDisplay.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidMediaGalleryItem(data, expectedId) {
+      return data.keys().hasAll([
+          'id', 'title', 'description', 'mediaType', 'url', 'subcategory',
+          'sourceLabel', 'displayDate', 'createdBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'description', 'mediaType', 'url', 'thumbnailUrl',
+          'subcategory', 'articleId', 'sourceLabel', 'displayDate', 'createdBy',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.id == expectedId
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 1000
+        && data.mediaType in ['image', 'video']
+        && data.url is string && data.url.size() >= 1 && data.url.size() <= 2048
+        && (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 2048))
+        && isValidMediaSubcategory(data.subcategory)
+        && (!('articleId' in data) || data.articleId == '' || isValidId(data.articleId))
+        && data.sourceLabel is string && data.sourceLabel.size() <= 200
+        && data.displayDate is string && data.displayDate.size() <= 64
+        && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 120
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ---------------- Collection Match Blocks ----------------
 
     // Public encyclopedia articles (zero PII)
@@ -301,21 +401,23 @@ service cloud.firestore {
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'subtitle', 'portal', 'articleType', 'summary', 'field',
             'activeYears', 'birthDate', 'deathDate', 'birthDeath', 'birthplace',
-            'clanAffiliation', 'geographicLocation', 'administrativeRegion',
+            'clanAffiliation', 'geographicLocation', 'administrativeRegion', 'historicalAdminDivision',
             'coordinates', 'populationEstimate', 'relatedClans', 'historicalEra',
             'notableWorks', 'infoboxRows', 'imageUrl', 'imageCaption', 'categories',
             'subcategories', 'isStub', 'needsSources', 'isFeatured', 'sections', 'references', 'initials', 'updatedAt', 'history', 'updatedAtServer'
           ]) ||
-          // Action: Update page editorial controls & quick editorial tags (stub, needsSources, featured)
+          // Action: Update page editorial controls, place geographic/historical classification & quick editorial tags
           incoming().diff(existing()).affectedKeys().hasOnly([
             'portal', 'protectionLevel', 'designatedApprovers',
-            'imageUrl', 'imageCaption', 'categories', 'subcategories', 'isStub', 'needsSources', 'isFeatured', 'updatedAt', 'updatedAtServer'
+            'imageUrl', 'imageCaption', 'categories', 'subcategories', 'isStub', 'needsSources', 'isFeatured',
+            'historicalEra', 'historicalAdminDivision', 'coordinates', 'geographicLocation', 'administrativeRegion',
+            'updatedAt', 'updatedAtServer'
           ]) ||
           // Action: Admin full-sync / JSON import / defaults reset
           incoming().diff(existing()).affectedKeys().hasOnly([
             'name', 'subtitle', 'portal', 'articleType', 'summary', 'field',
             'activeYears', 'birthDate', 'deathDate', 'birthDeath', 'birthplace',
-            'clanAffiliation', 'geographicLocation', 'administrativeRegion',
+            'clanAffiliation', 'geographicLocation', 'administrativeRegion', 'historicalAdminDivision',
             'coordinates', 'populationEstimate', 'relatedClans', 'historicalEra',
             'notableWorks', 'infoboxRows', 'imageUrl', 'imageCaption', 'categories',
             'subcategories', 'isStub', 'needsSources', 'isFeatured', 'sections', 'references', 'initials', 'accentTone', 'updatedAt',
@@ -466,7 +568,7 @@ service cloud.firestore {
 
     // Rolling 30-day article visit & engagement analytics (zero PII)
     match /articleMetrics/{articleId} {
-      allow get: if isEmailVerified() && isValidId(articleId);
+      allow get: if isValidId(articleId);
       allow list: if isAdmin();
 
       allow create: if isEmailVerified()
@@ -485,6 +587,91 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/articles/$(articleId));
 
       allow delete: if isEmailVerified() && isValidId(articleId) && isAdmin();
+    }
+
+    // Feyli heritage "Quote of the Day" archive (zero PII; public read, admin write)
+    match /dailyQuotes/{quoteId} {
+      allow get: if isValidId(quoteId);
+      allow list: if true;
+
+      allow create: if isEmailVerified()
+        && isValidId(quoteId)
+        && isValidHeritageQuote(incoming(), quoteId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isEmailVerified()
+        && isValidId(quoteId)
+        && isValidHeritageQuote(incoming(), quoteId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Edit quote content, attribution, theme, or schedule
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'text', 'originalText', 'author', 'source', 'theme',
+            'isActive', 'isPinned', 'scheduledDate',
+            'updatedBy', 'updatedAtDisplay', 'updatedAt'
+          ]) ||
+          // Action: Pin/unpin quote or toggle periodic rotation state
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'isActive', 'isPinned', 'updatedBy', 'updatedAtDisplay', 'updatedAt'
+          ])
+        )
+        && isAdmin();
+
+      allow delete: if isEmailVerified() && isValidId(quoteId) && isAdmin();
+    }
+
+    // Portal-to-Category/Subcategory taxonomy links (zero PII; public read, admin write)
+    match /portalTaxonomy/{portalSlug} {
+      allow get: if isValidId(portalSlug);
+      allow list: if true;
+
+      allow create: if isEmailVerified()
+        && isValidId(portalSlug)
+        && isValidPortalTaxonomy(incoming(), portalSlug)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isEmailVerified()
+        && isValidId(portalSlug)
+        && isValidPortalTaxonomy(incoming(), portalSlug)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'portal', 'mainCategories', 'subcategories', 'updatedBy', 'updatedAtDisplay', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isEmailVerified() && isValidId(portalSlug) && isAdmin();
+    }
+
+    // Curated Video & Photos Portal gallery items (zero PII; public read, admin write)
+    match /mediaGallery/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if true;
+
+      allow create: if isEmailVerified()
+        && isValidId(mediaId)
+        && isValidMediaGalleryItem(incoming(), mediaId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isAdmin();
+
+      allow update: if isEmailVerified()
+        && isValidId(mediaId)
+        && isValidMediaGalleryItem(incoming(), mediaId)
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'description', 'mediaType', 'url', 'thumbnailUrl',
+          'subcategory', 'articleId', 'sourceLabel', 'displayDate', 'updatedAt'
+        ])
+        && isAdmin();
+
+      allow delete: if isEmailVerified() && isValidId(mediaId) && isAdmin();
     }
   }
 }

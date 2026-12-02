@@ -1,7 +1,7 @@
 import type React from 'react';
-import { WIKI_PORTALS, WikiPortal } from '../types/encyclopedia';
+import { LEGACY_PORTAL_MAP, WIKI_PORTALS, WikiPortal } from '../types/encyclopedia';
 
-export type ArticleTabRoute = 'read' | 'edit' | 'history' | 'talk' | 'control';
+export type ArticleTabRoute = 'read' | 'sources' | 'edit' | 'history' | 'talk' | 'control';
 
 export type ParsedWikiRoute =
   | { kind: 'home' }
@@ -12,9 +12,38 @@ export type ParsedWikiRoute =
       subcategory: string;
     }
   | { kind: 'article'; articleId: string; tab: ArticleTabRoute }
+  | { kind: 'about' }
+  | { kind: 'search'; query: string }
+  | { kind: 'legal' }
+  | { kind: 'contributions' }
+  | { kind: 'sitemap' }
+  | { kind: 'not-found'; path: string }
   | { kind: 'admin' };
 
-const VALID_ARTICLE_TABS: ArticleTabRoute[] = ['read', 'edit', 'history', 'talk', 'control'];
+const VALID_ARTICLE_TABS: ArticleTabRoute[] = [
+  'read',
+  'sources',
+  'edit',
+  'history',
+  'talk',
+  'control'
+];
+
+const LEGACY_PORTAL_SLUG_MAP: Record<string, WikiPortal> = {
+  history: 'المقالات والدراسات',
+  'history-memory': 'المقالات والدراسات',
+  'tribes-geography': 'العشائر والأنساب',
+  geography: 'المدن والمعالم والأسواق',
+  'cities-markets': 'المدن والمعالم والأسواق',
+  'culture-heritage': 'المقالات والدراسات',
+  'heritage-arts': 'المقالات والدراسات',
+  language: 'القاموس والأمثال',
+  economy: 'المقالات والدراسات',
+  politics: 'المقالات والدراسات',
+  archive: 'الوثائق والقرارات',
+  videos: 'بوابة الفيديو والصور',
+  gallery: 'بوابة الفيديو والصور'
+};
 
 export function getPortalSlug(portal: WikiPortal): string {
   const found = WIKI_PORTALS.find((p) => p.id === portal);
@@ -32,11 +61,17 @@ export function resolvePortalFromSlug(rawSlug: string): WikiPortal | null {
   const bySlug = WIKI_PORTALS.find((p) => p.slug === lower);
   if (bySlug) return bySlug.id;
 
+  if (LEGACY_PORTAL_SLUG_MAP[lower]) {
+    return LEGACY_PORTAL_SLUG_MAP[lower];
+  }
+
   const normalizedArabic = decoded.replace(/-/g, ' ');
   const byArabic = WIKI_PORTALS.find(
     (p) => p.id === decoded || p.id === normalizedArabic || p.shortLabel === normalizedArabic
   );
-  return byArabic ? byArabic.id : null;
+  if (byArabic) return byArabic.id;
+
+  return LEGACY_PORTAL_MAP[decoded] ?? LEGACY_PORTAL_MAP[normalizedArabic] ?? null;
 }
 
 export function encodeCategorySlug(category: string): string {
@@ -74,6 +109,28 @@ export function getHomePath(): string {
 
 export function getDirectoryPath(): string {
   return '/directory';
+}
+
+export function getAboutPath(): string {
+  return '/about';
+}
+
+export function getSearchPath(query?: string): string {
+  const trimmed = (query ?? '').trim();
+  if (!trimmed) return '/search';
+  return `/search?q=${encodeURIComponent(trimmed)}`;
+}
+
+export function getLegalPath(): string {
+  return '/legal';
+}
+
+export function getContributionsPath(): string {
+  return '/contributions';
+}
+
+export function getSitemapPath(): string {
+  return '/sitemap';
 }
 
 export function getPortalPath(portal: WikiPortal | 'الكل'): string {
@@ -208,11 +265,31 @@ export function parseRouteFromLocation(
     return { kind: 'directory', portal: 'الكل', category: 'الكل', subcategory };
   }
 
+  if (first === 'about') {
+    return { kind: 'about' };
+  }
+
+  if (first === 'search') {
+    return { kind: 'search', query: params.get('q') ?? '' };
+  }
+
+  if (first === 'legal' || first === 'privacy' || first === 'terms' || first === 'license') {
+    return { kind: 'legal' };
+  }
+
+  if (first === 'contributions' || first === 'my-contributions') {
+    return { kind: 'contributions' };
+  }
+
+  if (first === 'sitemap' || first === 'site-map') {
+    return { kind: 'sitemap' };
+  }
+
   if (first === 'directory' || first === 'portals' || first === 'categories') {
     return { kind: 'directory', portal: 'الكل', category: 'الكل', subcategory: 'الكل' };
   }
 
-  return { kind: 'home' };
+  return { kind: 'not-found', path: pathname };
 }
 
 export function pushRoutePath(path: string, replace = false): void {

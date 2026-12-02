@@ -9,15 +9,17 @@ import {
 import {
   Article,
   EncyclopediaState,
+  MediaType,
   MemberAccount,
   PendingRevision,
   ProtectionLevel,
   SystemSettings,
   UserRole,
-  WikiPortal,
-  inferArticleType
+  inferArticleType,
+  normalizeArticlePortalAndSubcategories
 } from '../types/encyclopedia';
 
+const STORAGE_KEY_V8 = 'wiki_feyli_state_v8';
 const STORAGE_KEY_V7 = 'wiki_feyli_state_v7';
 const STORAGE_KEY_V6 = 'wiki_feyli_state_v6';
 const STORAGE_KEY_V5 = 'wiki_feyli_state_v5';
@@ -25,7 +27,7 @@ const STORAGE_KEY_V4 = 'wiki_feyli_state_v4';
 const STORAGE_KEY_V3 = 'wiki_feyli_state_v3';
 const STORAGE_KEY_V2 = 'feyli_encyclopedia_state_v2';
 const STORAGE_KEY_V1 = 'feyli_encyclopedia_state_v1';
-const CURRENT_VERSION = 7;
+const CURRENT_VERSION = 8;
 
 export function getDefaultState(): EncyclopediaState {
   return {
@@ -48,27 +50,7 @@ function isValidProtection(level: unknown): level is ProtectionLevel {
   return level === 'semi-protected' || level === 'strict-review' || level === 'open';
 }
 
-function inferPortal(art: Partial<Article>): WikiPortal {
-  const validPortals: WikiPortal[] = [
-    'شخصيات وأعلام',
-    'عشائر وأنساب',
-    'فنون وثقافة',
-    'أماكن ومدن',
-    'أحداث تاريخية',
-    'إعلام وسياسة'
-  ];
-  if (art.portal && validPortals.includes(art.portal)) {
-    return art.portal;
-  }
-  const f = (art.field ?? '').toLowerCase();
-  if (f.includes('عشائر') || f.includes('أنساب')) return 'عشائر وأنساب';
-  if (f.includes('فنون') || f.includes('ثقافة') || f.includes('لغة') || f.includes('موسيقى'))
-    return 'فنون وثقافة';
-  if (f.includes('أماكن') || f.includes('مدن') || f.includes('جغرافيا')) return 'أماكن ومدن';
-  if (f.includes('أحداث')) return 'أحداث تاريخية';
-  if (f.includes('صحافة') || f.includes('إعلام') || f.includes('سياسة')) return 'إعلام وسياسة';
-  return 'شخصيات وأعلام';
-}
+// Portal normalization handled cleanly via normalizeArticlePortalAndSubcategories from encyclopedia.ts
 
 export const MAX_IMAGE_URL_LENGTH = 2048;
 
@@ -342,25 +324,112 @@ export function getImageLoadCandidates(rawUrl: string | undefined): ImageLoadCan
   return candidates;
 }
 
+export interface MediaUrlValidationResult {
+  valid: boolean;
+  sanitized: string;
+  youtubeId?: string;
+  error?: string;
+}
+
+const YOUTUBE_ID_REGEX = /^[a-zA-Z0-9_-]{11}$/;
+
+export function extractYoutubeId(rawUrl: string | undefined): string | null {
+  if (!rawUrl) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (host === 'youtu.be' || host.endsWith('.youtu.be')) {
+      const seg = parsed.pathname.split('/').filter(Boolean)[0] ?? '';
+      return YOUTUBE_ID_REGEX.test(seg) ? seg : null;
+    }
+    if (host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtube-nocookie.com' || host.endsWith('.youtube-nocookie.com')) {
+      const vParam = parsed.searchParams.get('v');
+      if (vParam && YOUTUBE_ID_REGEX.test(vParam)) return vParam;
+      const parts = parsed.pathname.split('/').filter(Boolean);
+      const embedIdx = parts.findIndex((p) => p === 'embed' || p === 'shorts' || p === 'live' || p === 'v');
+      if (embedIdx >= 0 && parts[embedIdx + 1] && YOUTUBE_ID_REGEX.test(parts[embedIdx + 1])) {
+        return parts[embedIdx + 1];
+      }
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function validateMediaUrl(
+  rawUrl: string | undefined,
+  mediaType: MediaType
+): MediaUrlValidationResult {
+  const trimmed = (rawUrl ?? '').trim();
+  if (!trimmed) {
+    return { valid: false, sanitized: '', error: 'يرجى إدخال رابط الصورة أو الفيديو.' };
+  }
+  if (mediaType === 'image') {
+    const imgRes = validateImageUrl(trimmed);
+    if (!imgRes.valid || !imgRes.sanitized) {
+      return {
+        valid: false,
+        sanitized: '',
+        error: imgRes.error ?? 'رابط الصورة غير صالح.'
+      };
+    }
+    return { valid: true, sanitized: imgRes.sanitized };
+  }
+
+  // Video URL validation: http/https or local /assets/
+  if (trimmed.startsWith('/assets/')) {
+    return { valid: true, sanitized: trimmed };
+  }
+
+  let candidate = trimmed;
+  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(candidate)) {
+    candidate = `https://${candidate}`;
+  }
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return {
+        valid: false,
+        sanitized: '',
+        error: 'يجب أن يبدأ رابط الفيديو بـ https:// أو http://.'
+      };
+    }
+    if (candidate.length > MAX_IMAGE_URL_LENGTH) {
+      return {
+        valid: false,
+        sanitized: '',
+        error: `رابط الفيديو طويل جداً (الحد الأقصى ${MAX_IMAGE_URL_LENGTH} حرفاً).`
+      };
+    }
+    const ytId = extractYoutubeId(candidate);
+    if (ytId) {
+      return {
+        valid: true,
+        sanitized: `https://www.youtube.com/watch?v=${ytId}`,
+        youtubeId: ytId
+      };
+    }
+    return { valid: true, sanitized: parsed.toString() };
+  } catch {
+    return {
+      valid: false,
+      sanitized: '',
+      error: 'تنسيق رابط الفيديو غير صحيح. أدخل رابط YouTube أو رابط فيديو مباشر (.mp4).'
+    };
+  }
+}
+
 function normalizeArticle(art: Article): Article {
-  const portal = inferPortal(art);
+  const { portal, subcategories } = normalizeArticlePortalAndSubcategories(art);
   const articleType = inferArticleType({ ...art, portal });
   return {
     ...art,
     portal,
+    subcategories,
     articleType,
-    ...(Array.isArray(art.subcategories)
-      ? {
-          subcategories: Array.from(
-            new Set(
-              art.subcategories
-                .filter((s): s is string => typeof s === 'string')
-                .map((s) => s.trim())
-                .filter(Boolean)
-            )
-          ).slice(0, 20)
-        }
-      : {}),
     imageUrl: sanitizeImageUrl(art.imageUrl),
     imageCaption: art.imageCaption ?? '',
     protectionLevel: isValidProtection(art.protectionLevel)
@@ -369,7 +438,19 @@ function normalizeArticle(art: Article): Article {
     designatedApprovers:
       Array.isArray(art.designatedApprovers) && art.designatedApprovers.length > 0
         ? art.designatedApprovers
-        : [DEFAULT_ACTIVE_MEMBER]
+        : [DEFAULT_ACTIVE_MEMBER],
+    history: Array.isArray(art.history)
+      ? art.history.map((rev) => ({
+          ...rev,
+          snapshot: {
+            ...rev.snapshot,
+            ...normalizeArticlePortalAndSubcategories({
+              ...rev.snapshot,
+              id: art.id
+            })
+          }
+        }))
+      : []
   };
 }
 
@@ -451,6 +532,7 @@ function isValidMemberArray(arr: unknown): arr is MemberAccount[] {
 
 export function loadEncyclopediaState(): EncyclopediaState {
   try {
+    const rawV8 = window.localStorage.getItem(STORAGE_KEY_V8);
     const rawV7 = window.localStorage.getItem(STORAGE_KEY_V7);
     const rawV6 = window.localStorage.getItem(STORAGE_KEY_V6);
     const rawV5 = window.localStorage.getItem(STORAGE_KEY_V5);
@@ -458,7 +540,7 @@ export function loadEncyclopediaState(): EncyclopediaState {
     const rawV3 = window.localStorage.getItem(STORAGE_KEY_V3);
     const rawV2 = window.localStorage.getItem(STORAGE_KEY_V2);
     const rawV1 = window.localStorage.getItem(STORAGE_KEY_V1);
-    const raw = rawV7 ?? rawV6 ?? rawV5 ?? rawV4 ?? rawV3 ?? rawV2 ?? rawV1;
+    const raw = rawV8 ?? rawV7 ?? rawV6 ?? rawV5 ?? rawV4 ?? rawV3 ?? rawV2 ?? rawV1;
     if (!raw) {
       return getDefaultState();
     }
@@ -473,26 +555,21 @@ export function loadEncyclopediaState(): EncyclopediaState {
 
     let migratedArticles = obj.articles.map((art) => normalizeArticle(art));
 
-    // When migrating from v1-v6, append missing seed articles and upgrade unedited
-    // feyli-tribes-clans seed to the latest entry while preserving user edits.
-    if (!rawV7) {
-      const tribesSeed = INITIAL_ARTICLES.find((a) => a.id === 'feyli-tribes-clans');
-      if (tribesSeed) {
-        migratedArticles = migratedArticles.map((art) => {
-          const isUneditedTribesSeed =
-            art.id === 'feyli-tribes-clans' &&
-            art.history.length <= 1 &&
-            art.history[0]?.id === 'rev-701';
-          if (isUneditedTribesSeed) {
-            return {
-              ...tribesSeed,
-              talkMessages: art.talkMessages,
-              imageUrl: art.imageUrl || tribesSeed.imageUrl
-            };
-          }
-          return art;
-        });
-      }
+    // When migrating from v1-v7, append new built-in articles and refresh core unedited seeds
+    if (!rawV8) {
+      const seedById = new Map(INITIAL_ARTICLES.map((s) => [s.id, s]));
+      migratedArticles = migratedArticles.map((art) => {
+        const seed = seedById.get(art.id);
+        if (!seed) return art;
+        if (art.id === 'leyla-qasim') {
+          return {
+            ...art,
+            portal: 'بوابة الشهداء',
+            subcategories: seed.subcategories
+          };
+        }
+        return art;
+      });
 
       const existingIds = new Set(migratedArticles.map((a) => a.id));
       for (const seed of INITIAL_ARTICLES) {
@@ -514,7 +591,29 @@ export function loadEncyclopediaState(): EncyclopediaState {
     return {
       version: CURRENT_VERSION,
       articles: migratedArticles,
-      pendingRevisions: isValidRevisionArray(obj.pendingRevisions) ? obj.pendingRevisions : [],
+      pendingRevisions: isValidRevisionArray(obj.pendingRevisions)
+        ? obj.pendingRevisions.map((rev) => ({
+            ...rev,
+            proposedData: {
+              ...rev.proposedData,
+              ...normalizeArticlePortalAndSubcategories({
+                ...rev.proposedData,
+                id: rev.articleId
+              })
+            },
+            ...(rev.originalData
+              ? {
+                  originalData: {
+                    ...rev.originalData,
+                    ...normalizeArticlePortalAndSubcategories({
+                      ...rev.originalData,
+                      id: rev.articleId
+                    })
+                  }
+                }
+              : {})
+          }))
+        : [],
       reviewLog: isValidRevisionArray(obj.reviewLog) ? obj.reviewLog : [],
       members,
       activeMemberName,
@@ -528,7 +627,7 @@ export function loadEncyclopediaState(): EncyclopediaState {
 
 export function saveEncyclopediaState(state: EncyclopediaState): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY_V7, JSON.stringify(state));
+    window.localStorage.setItem(STORAGE_KEY_V8, JSON.stringify(state));
   } catch {
     // Ignore storage quota errors gracefully
   }

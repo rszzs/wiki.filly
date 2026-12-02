@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
@@ -7,11 +8,22 @@
     --font-mono-tabular: 'IBM Plex Mono', ui-monospace, monospace;
   }
 
+  html[lang='en'] {
+    --font-editorial: 'Playfair Display', Georgia, 'Amiri', serif;
+    --font-ui: 'Plus Jakarta Sans', 'Noto Sans Arabic', system-ui, -apple-system, sans-serif;
+  }
+
   html {
     font-family: var(--font-ui);
     scroll-behavior: smooth;
     background-color: #ffffff;
     color: #202122;
+    overflow-x: clip;
+  }
+
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -73,7 +85,7 @@
 }
 
 .infobox th {
-  text-align: right;
+  text-align: start;
   vertical-align: top;
   padding: 6px 10px;
   color: #202122;
@@ -345,6 +357,17 @@ html.dark .text-\[\#d33\] {
   color: #f8a9ad !important;
 }
 
+html.dark .wiki-redlink,
+html.dark .text-\[\#ba0000\] {
+  color: #f87171 !important;
+  text-decoration-color: rgba(248, 113, 113, 0.55) !important;
+}
+
+html.dark .wiki-redlink:hover,
+html.dark .hover\:text-\[\#8f0000\]:hover {
+  color: #fca5a5 !important;
+}
+
 /* تبويبات المقالة وصندوق المعلومات والفروقات */
 html.dark .wiki-tab {
   color: #7aa7ff;
@@ -420,4 +443,185 @@ html.dark ::-webkit-scrollbar-thumb {
 html.dark ::-webkit-scrollbar-thumb:hover {
   background: #555e70;
 }
+
+/* بطاقة المعاينة السريعة للروابط الداخلية (Wikipedia Page Previews) */
+@keyframes wikiPreviewFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.wiki-preview-card {
+  animation: wikiPreviewFadeIn 0.14s ease-out;
+}
+
+html.dark .wiki-preview-card {
+  background-color: #20242b !important;
+  border-color: #464e5e !important;
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.55) !important;
+}
+
+html.dark .wiki-preview-arrow {
+  background-color: #20242b !important;
+  border-color: #464e5e !important;
+}
+
+html.dark .wiki-preview-footer {
+  background-color: #181b21 !important;
+  border-color: #2e333d !important;
+}
+
+/* ---------------- الخريطة الجغرافية التفاعلية (Leaflet RTL + Night Mode) ---------------- */
+.wiki-leaflet-container {
+  font-family: var(--font-ui);
+  z-index: 1;
+}
+
+.wiki-leaflet-container .leaflet-popup-content-wrapper {
+  border-radius: 2px;
+  border: 1px solid #a2a9b1;
+  box-shadow: 0 8px 20px rgba(32, 33, 34, 0.14);
+  direction: rtl;
+  text-align: right;
+}
+
+html[dir='ltr'] .wiki-leaflet-container .leaflet-popup-content-wrapper {
+  direction: ltr;
+  text-align: left;
+}
+
+.wiki-leaflet-container .leaflet-popup-content {
+  margin: 10px 12px;
+  font-family: var(--font-ui);
+  line-height: 1.5;
+}
+
+.wiki-leaflet-container .leaflet-tooltip {
+  font-family: var(--font-ui);
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 2px;
+  border: 1px solid #a2a9b1;
+  padding: 2px 7px;
+  color: #202122;
+  background-color: rgba(255, 255, 255, 0.96);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+}
+
+.wiki-leaflet-pin {
+  background: transparent;
+  border: none;
+}
+
+html.dark .wiki-leaflet-container .leaflet-tile-pane {
+  filter: brightness(0.84) contrast(1.06) saturate(0.88);
+}
+
+html.dark .wiki-leaflet-container .leaflet-popup-content-wrapper,
+html.dark .wiki-leaflet-container .leaflet-popup-tip {
+  background-color: #20242b;
+  color: #e6e8ec;
+  border-color: #464e5e;
+}
+
+html.dark .wiki-leaflet-container .leaflet-tooltip {
+  background-color: #20242b;
+  color: #e6e8ec;
+  border-color: #464e5e;
+}
+
+html.dark .wiki-leaflet-container .leaflet-control-attribution {
+  background-color: rgba(24, 26, 31, 0.85);
+  color: #a4acb8;
+}
+
+html.dark .wiki-leaflet-container .leaflet-control-attribution a {
+  color: #7aa7ff;
+}
+
+/* ---------------- Academic Monograph Print / PDF Stylesheet ---------------- */
+@media print {
+  @page {
+    margin: 16mm 14mm;
+  }
+
+  html,
+  body,
+  html.dark,
+  html.dark body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    font-size: 11.5pt;
+    line-height: 1.65;
+  }
+
+  .wiki-site-header,
+  .wiki-mobile-nav,
+  footer,
+  nav,
+  aside,
+  .wiki-no-print,
+  .wiki-preview-card,
+  .wiki-leaflet-container {
+    display: none !important;
+  }
+
+  main {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+
+  .main-article-body {
+    max-width: 100% !important;
+  }
+
+  .infobox {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    background: #f8f9fa !important;
+    border: 1px solid #a2a9b1 !important;
+    color: #000000 !important;
+  }
+
+  a {
+    color: #000000 !important;
+    text-decoration: none !important;
+  }
+
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+    page-break-after: avoid;
+    color: #000000 !important;
+  }
+}
+
+/* Mobile & Tablet UX utilities */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+html.dark .wiki-mobile-nav {
+  background-color: rgba(28, 31, 37, 0.96) !important;
+  border-color: #2e333d !important;
+}
+
+
+
 

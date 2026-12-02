@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   AlertCircle,
+  ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  Globe,
   Info,
   Loader2,
   LogIn,
@@ -13,61 +15,107 @@ import {
   Sun,
   X
 } from 'lucide-react';
+import { AboutEncyclopediaView } from './components/AboutEncyclopediaView';
+import { AdvancedSearchView } from './components/AdvancedSearchView';
 import { ArticleTab, ArticleView } from './components/ArticleView';
-import { DashboardView } from './components/DashboardView';
+import { stripWikitext } from './components/CitationText';
+import { ContributorProfileView } from './components/ContributorProfileView';
 import { DirectoryView } from './components/DirectoryView';
 import { Header, PublicPage } from './components/Header';
 import { HomePageView } from './components/HomePageView';
+import { LegalPoliciesView } from './components/LegalPoliciesView';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { NewArticleModal } from './components/NewArticleModal';
+import { NotFoundView } from './components/NotFoundView';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallPrompt';
+import { SitemapView } from './components/SitemapView';
+import { WikiLinkPreview } from './components/WikiLinkTooltip';
 import { WikiSidebar } from './components/WikiSidebar';
+import { FEYLI_EXPANSION_ARTICLES } from './data/feyliExpansionArticles';
+import { ARCHIVAL_ARTICLE_IMAGES } from './data/initialEncyclopedia';
 import {
+  DEFAULT_HERITAGE_QUOTES,
   DEFAULT_MEMBERS,
   DEFAULT_SYSTEM_SETTINGS,
   INITIAL_ARTICLES
-} from './data/initialEncyclopedia';
+} from './data/seedData';
+import { useLanguage } from './i18n/LanguageContext';
+import { getSiteBrand } from './i18n/translations';
+
+const DashboardView = lazy(() =>
+  import('./components/DashboardView').then((mod) => ({ default: mod.DashboardView }))
+);
 import { auth, googleProvider } from './firebase';
+import { wikiStore } from './services/wikiStore';
 import {
+  BUILT_IN_REFRESH_ARTICLE_IDS,
+  BUILT_IN_SYNC_ARTICLE_IDS,
   addMemberInFirestore,
   addTalkMessageInFirestore,
   approveRevisionInFirestore,
+  batchReassignCategoryArticlesPortalInFirestore,
   checkIsUserAdmin,
   createArticleInFirestore,
   createPendingRevisionInFirestore,
   deleteArticleInFirestore,
+  deleteHeritageQuoteInFirestore,
+  deleteMediaGalleryItemInFirestore,
+  migrateLegacyFirestorePortalsForAdmin,
   migrateSupervisorNameInFirestore,
+  pinHeritageQuoteInFirestore,
   publishArticleEditInFirestore,
   recordArticleMetricInFirestore,
   rejectRevisionInFirestore,
   removeMemberInFirestore,
   saveSystemSettingsInFirestore,
+  seedDefaultMediaGalleryIfEmpty,
+  seedDefaultQuotesIfEmpty,
   seedInitialFirestoreDataIfEmpty,
   subscribeAdminArticleMetrics,
   subscribeAdminMembers,
   subscribeAdminReviewLog,
+  subscribeArticleMetricById,
   subscribeArticleTalkMessages,
+  subscribeDailyQuotes,
   subscribeGlobalSettings,
+  subscribeMediaGallery,
   subscribePendingRevisions,
+  subscribePortalTaxonomy,
   subscribePublicArticles,
   syncMissingBuiltInArticlesForAdmin,
+  syncMissingDefaultQuotesForAdmin,
   syncStateToFirestore,
+  syncUpdatedBuiltInArticlesForAdmin,
+  toggleHeritageQuoteActiveInFirestore,
   toggleMemberStatusInFirestore,
   updateArticleControlsInFirestore,
   updateArticleQuickTagsInFirestore,
-  updateArticleStubStatusInFirestore
+  updateArticleStubStatusInFirestore,
+  upsertHeritageQuoteInFirestore,
+  upsertMediaGalleryItemInFirestore,
+  upsertPortalTaxonomyInFirestore
 } from './services/firestoreEncyclopedia';
+import { DEFAULT_MEDIA_GALLERY_ITEMS } from './services/wikiDataAdapter';
 import {
   AccentTone,
   Article,
   ArticleMetricRecord,
   ArticleSnapshot,
   EncyclopediaState,
+  HeritageQuote,
+  HeritageQuoteTheme,
+  MediaGalleryItem,
   MemberAccount,
+  PORTAL_SUBCATEGORY_SUGGESTIONS,
   PendingRevision,
+  PortalTaxonomyRecord,
   ProtectionLevel,
   QuickEditorialTagKey,
   SystemSettings,
   TalkMessage,
+  TaxonomyCategoryKind,
   WikiPortal,
+  evaluateArticleStubStatus,
   getEffectiveSubcategories,
   inferArticleType
 } from './types/encyclopedia';
@@ -78,11 +126,16 @@ import {
   recordLocalArticleEvent
 } from './utils/analytics';
 import {
+  getAboutPath,
   getArticlePath,
   getCategoryPath,
+  getContributionsPath,
   getDirectoryPath,
   getHomePath,
+  getLegalPath,
   getPortalPath,
+  getSearchPath,
+  getSitemapPath,
   getSubcategoryPath,
   parseRouteFromLocation,
   pushRoutePath,
@@ -91,12 +144,11 @@ import {
 import { applySeoMetadata } from './utils/seo';
 import {
   computeInitials,
-  exportEncyclopediaJson,
   formatCurrentTimestamp,
   getDefaultState,
-  validateAndParseImportJson,
   validateImageUrl
 } from './utils/storage';
+import { buildWikiAutoLinkIndex } from './utils/wikiAutoLinker';
 
 interface NoticeBanner {
   id: number;
@@ -112,7 +164,10 @@ const INITIAL_KNOWN_SUBCATEGORIES = Array.from(
   new Set(INITIAL_ARTICLES.flatMap((a) => getEffectiveSubcategories(a)))
 );
 
+const FEYLI_EXPANSION_IDS = new Set(FEYLI_EXPANSION_ARTICLES.map((a) => a.id));
+
 export default function App() {
+  const { lang, isEn, isRtl, toggleLang } = useLanguage();
   // ---------------- حالة المصادقة (Firebase Auth) ----------------
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
@@ -142,6 +197,8 @@ export default function App() {
 
   // ---------------- حالة بيانات الموسوعة الحية من Firestore ----------------
   const [articles, setArticles] = useState<Article[]>(INITIAL_ARTICLES);
+  const [firestoreArticleIds, setFirestoreArticleIds] = useState<string[]>([]);
+  const firestoreArticlesRef = useRef<Article[]>([]);
   const [articlesEmptyInDb, setArticlesEmptyInDb] = useState<boolean>(true);
   const [articlesLoadedFromDb, setArticlesLoadedFromDb] = useState<boolean>(false);
   const [pendingRevisions, setPendingRevisions] = useState<PendingRevision[]>([]);
@@ -151,7 +208,21 @@ export default function App() {
     DEFAULT_MEMBERS[0]?.name ?? 'رعد صباح (مدير التوثيق)'
   );
   const [settings, setSettings] = useState<SystemSettings>(DEFAULT_SYSTEM_SETTINGS);
+  const [heritageQuotes, setHeritageQuotes] = useState<HeritageQuote[]>(DEFAULT_HERITAGE_QUOTES);
+  const firestoreQuotesRef = useRef<HeritageQuote[]>([]);
+  const [quotesEmptyInDb, setQuotesEmptyInDb] = useState<boolean>(true);
+  const [quotesLoadedFromDb, setQuotesLoadedFromDb] = useState<boolean>(false);
+  const [portalTaxonomy, setPortalTaxonomy] = useState<
+    Partial<Record<WikiPortal, PortalTaxonomyRecord>>
+  >({});
+  const [mediaGallery, setMediaGallery] = useState<MediaGalleryItem[]>(
+    DEFAULT_MEDIA_GALLERY_ITEMS
+  );
+  const [mediaEmptyInDb, setMediaEmptyInDb] = useState<boolean>(true);
+  const [mediaLoadedFromDb, setMediaLoadedFromDb] = useState<boolean>(false);
   const [activeArticleTalkMessages, setActiveArticleTalkMessages] = useState<TalkMessage[]>([]);
+  const [activeArticleFirestoreMetric, setActiveArticleFirestoreMetric] =
+    useState<ArticleMetricRecord | null>(null);
   const [firestoreArticleMetrics, setFirestoreArticleMetrics] = useState<
     Record<string, ArticleMetricRecord>
   >({});
@@ -159,8 +230,14 @@ export default function App() {
     Record<string, ArticleMetricRecord>
   >(() => loadLocalArticleMetrics());
   const seedingAttemptedRef = useRef<boolean>(false);
+  const refreshAttemptedRef = useRef<boolean>(false);
+  const quoteSeedingAttemptedRef = useRef<boolean>(false);
+  const mediaSeedingAttemptedRef = useRef<boolean>(false);
+  const portalMigrationAttemptedRef = useRef<boolean>(false);
   const supervisorRenameMigratedRef = useRef<boolean>(false);
+  const sessionDeletedIdsRef = useRef<Set<string>>(new Set());
   const lastTrackedViewRef = useRef<string>('');
+  const [focusedMapArticleId, setFocusedMapArticleId] = useState<string | null>(null);
 
   const mergedArticleMetrics = useMemo(
     () => mergeArticleMetrics(firestoreArticleMetrics, localArticleMetrics),
@@ -190,7 +267,21 @@ export default function App() {
     const r = initialRouteRef.current;
     if (r.kind === 'article') return 'article';
     if (r.kind === 'directory') return 'directory';
+    if (r.kind === 'about') return 'about';
+    if (r.kind === 'search') return 'search';
+    if (r.kind === 'legal') return 'legal';
+    if (r.kind === 'contributions') return 'contributions';
+    if (r.kind === 'sitemap') return 'sitemap';
+    if (r.kind === 'not-found') return 'not-found';
     return 'home';
+  });
+  const [searchQuery, setSearchQuery] = useState<string>(() => {
+    const r = initialRouteRef.current;
+    return r.kind === 'search' ? r.query : '';
+  });
+  const [notFoundPath, setNotFoundPath] = useState<string>(() => {
+    const r = initialRouteRef.current;
+    return r.kind === 'not-found' ? r.path : '';
   });
   const [selectedArticleId, setSelectedArticleId] = useState<string>(() => {
     const r = initialRouteRef.current;
@@ -214,8 +305,36 @@ export default function App() {
     return r.kind === 'directory' ? r.subcategory : 'الكل';
   });
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
+  const [draftArticleTitle, setDraftArticleTitle] = useState('');
+  const [draftArticlePortal, setDraftArticlePortal] = useState<WikiPortal | undefined>(undefined);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+  const [isFocusedReading, setIsFocusedReading] = useState(false);
   const [notice, setNotice] = useState<NoticeBanner | null>(null);
+
+  useEffect(() => {
+    if (publicPage !== 'article' || articleTab !== 'read' || isAdminRoute) {
+      setIsFocusedReading(false);
+    }
+  }, [publicPage, articleTab, isAdminRoute]);
+
+  const openNewArticleModal = (
+    opts?: { initialTitle?: string; initialPortal?: WikiPortal } | string
+  ) => {
+    if (typeof opts === 'string') {
+      setDraftArticleTitle(opts.trim());
+      setDraftArticlePortal(undefined);
+    } else {
+      setDraftArticleTitle(opts?.initialTitle?.trim() ?? '');
+      setDraftArticlePortal(opts?.initialPortal);
+    }
+    setIsNewModalOpen(true);
+  };
+
+  const closeNewArticleModal = () => {
+    setIsNewModalOpen(false);
+    setDraftArticleTitle('');
+    setDraftArticlePortal(undefined);
+  };
 
   const notify = (message: string, tone: 'success' | 'info' | 'error' = 'success') => {
     setNotice({ id: Date.now(), tone, message });
@@ -250,6 +369,20 @@ export default function App() {
         setSelectedCategory(parsed.category);
         setSelectedSubcategory(parsed.subcategory);
         setPublicPage('directory');
+      } else if (parsed.kind === 'about') {
+        setPublicPage('about');
+      } else if (parsed.kind === 'search') {
+        setSearchQuery(parsed.query);
+        setPublicPage('search');
+      } else if (parsed.kind === 'legal') {
+        setPublicPage('legal');
+      } else if (parsed.kind === 'contributions') {
+        setPublicPage('contributions');
+      } else if (parsed.kind === 'sitemap') {
+        setPublicPage('sitemap');
+      } else if (parsed.kind === 'not-found') {
+        setNotFoundPath(parsed.path);
+        setPublicPage('not-found');
       } else {
         setPublicPage('home');
       }
@@ -334,31 +467,144 @@ export default function App() {
     };
   }, []);
 
-  // اشتراك القراءة العامة للمقالات والإعدادات
+  // اشتراك القراءة العامة للمقالات والإعدادات واقتباسات التراث الفيلي
   useEffect(() => {
+    const builtInById = new Map(INITIAL_ARTICLES.map((art) => [art.id, art]));
+
     const unsubArticles = subscribePublicArticles((docs, isEmpty) => {
       setArticlesEmptyInDb(isEmpty);
       setArticlesLoadedFromDb(true);
       if (isEmpty) {
+        firestoreArticlesRef.current = [];
+        setFirestoreArticleIds([]);
         setArticles(INITIAL_ARTICLES);
       } else {
-        setArticles(docs);
+        firestoreArticlesRef.current = docs;
+        const dbIds = docs.map((d) => d.id);
+        setFirestoreArticleIds(dbIds);
+        const dbIdSet = new Set(dbIds);
+        const upgradedDocs = docs.map((docArt) => {
+          let nextArt = docArt;
+          if (BUILT_IN_REFRESH_ARTICLE_IDS.includes(docArt.id)) {
+            const builtIn = builtInById.get(docArt.id);
+            if (builtIn && (docArt.updatedAt || '') < (builtIn.updatedAt || '')) {
+              nextArt = {
+                ...builtIn,
+                talkMessages: docArt.talkMessages
+              };
+            }
+          }
+          const archivalImg = ARCHIVAL_ARTICLE_IMAGES[nextArt.id];
+          if (archivalImg && !nextArt.imageUrl) {
+            nextArt = {
+              ...nextArt,
+              imageUrl: archivalImg.url,
+              imageCaption: nextArt.imageCaption || archivalImg.caption
+            };
+          } else if (nextArt.imageUrl?.startsWith('/src/assets/images/')) {
+            nextArt = {
+              ...nextArt,
+              imageUrl: nextArt.imageUrl.replace('/src/assets/images/', '/assets/images/')
+            };
+          }
+          return nextArt;
+        });
+        const pendingBuiltIn = INITIAL_ARTICLES.filter(
+          (art) =>
+            (BUILT_IN_SYNC_ARTICLE_IDS.includes(art.id) || FEYLI_EXPANSION_IDS.has(art.id)) &&
+            !dbIdSet.has(art.id) &&
+            !sessionDeletedIdsRef.current.has(art.id)
+        );
+        setArticles(pendingBuiltIn.length > 0 ? [...pendingBuiltIn, ...upgradedDocs] : upgradedDocs);
       }
     });
     const unsubSettings = subscribeGlobalSettings((nextSettings) => {
       setSettings(nextSettings);
     });
+    const unsubQuotes = subscribeDailyQuotes((docs, isEmpty) => {
+      setQuotesEmptyInDb(isEmpty);
+      setQuotesLoadedFromDb(true);
+      if (isEmpty) {
+        firestoreQuotesRef.current = [];
+        setHeritageQuotes(DEFAULT_HERITAGE_QUOTES);
+      } else {
+        firestoreQuotesRef.current = docs;
+        const dbQuoteIds = new Set(docs.map((q) => q.id));
+        const missingDefaults = DEFAULT_HERITAGE_QUOTES.filter((q) => !dbQuoteIds.has(q.id));
+        setHeritageQuotes(missingDefaults.length > 0 ? [...docs, ...missingDefaults] : docs);
+      }
+    });
+    const unsubTaxonomy = subscribePortalTaxonomy((records) => {
+      setPortalTaxonomy(records);
+    });
+    const defaultMediaById = new Map(DEFAULT_MEDIA_GALLERY_ITEMS.map((item) => [item.id, item]));
+    const unsubMedia = subscribeMediaGallery((docs, isEmpty) => {
+      setMediaEmptyInDb(isEmpty);
+      setMediaLoadedFromDb(true);
+      if (isEmpty) {
+        setMediaGallery(DEFAULT_MEDIA_GALLERY_ITEMS);
+        return;
+      }
+      const upgradedMedia = docs.map((item) => {
+        const replacement = defaultMediaById.get(item.id);
+        if (replacement && item.url.endsWith('.svg')) {
+          return {
+            ...item,
+            url: replacement.url,
+            thumbnailUrl: replacement.thumbnailUrl
+          };
+        }
+        return item;
+      });
+      setMediaGallery(upgradedMedia);
+    });
     return () => {
       unsubArticles();
       unsubSettings();
+      unsubQuotes();
+      unsubTaxonomy();
+      unsubMedia();
     };
   }, []);
 
-  // تهيئة قاعدة البيانات بالبيانات الأولية أو المقالات الجديدة المضافة تلقائياً عند دخول المسؤول
+  // تهيئة معرض الفيديو والصور في Firestore عند دخول المشرف إذا كانت المجموعة فارغة
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !isAdmin || !mediaLoadedFromDb || !mediaEmptyInDb) {
+      return;
+    }
+    if (mediaSeedingAttemptedRef.current) return;
+    mediaSeedingAttemptedRef.current = true;
+    void seedDefaultMediaGalleryIfEmpty(activeMemberName).catch(() => {
+      mediaSeedingAttemptedRef.current = false;
+    });
+  }, [authReady, firebaseUser, isAdmin, mediaLoadedFromDb, mediaEmptyInDb, activeMemberName]);
+
+  // تهيئة مكتبة «اقتباس اليوم» في Firestore أو إضافة الأمثال التراثية الجديدة تلقائياً عند دخول المشرف
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !isAdmin || !quotesLoadedFromDb) {
+      return;
+    }
+    if (quotesEmptyInDb) {
+      if (quoteSeedingAttemptedRef.current) return;
+      quoteSeedingAttemptedRef.current = true;
+      void seedDefaultQuotesIfEmpty().catch(() => {
+        quoteSeedingAttemptedRef.current = false;
+      });
+      return;
+    }
+
+    const dbQuoteIds = new Set(firestoreQuotesRef.current.map((q) => q.id));
+    const hasMissingQuotes = DEFAULT_HERITAGE_QUOTES.some((q) => !dbQuoteIds.has(q.id));
+    if (!hasMissingQuotes || quoteSeedingAttemptedRef.current) return;
+    quoteSeedingAttemptedRef.current = true;
+    void syncMissingDefaultQuotesForAdmin(firestoreQuotesRef.current).catch(() => {
+      quoteSeedingAttemptedRef.current = false;
+    });
+  }, [authReady, firebaseUser, isAdmin, quotesLoadedFromDb, quotesEmptyInDb, heritageQuotes.length]);
+
+  // تهيئة قاعدة البيانات بالبيانات الأولية أو مزامنة أي مقالات مدمجة جديدة أو محدثة تلقائياً عند دخول المسؤول
   useEffect(() => {
     if (!authReady || !firebaseUser || !isAdmin || !articlesLoadedFromDb) return;
-
-    const SYNC_STORAGE_KEY = 'wiki_feyli_builtin_sync_profiles_v2';
 
     if (articlesEmptyInDb) {
       if (seedingAttemptedRef.current) return;
@@ -367,11 +613,6 @@ export default function App() {
       seedInitialFirestoreDataIfEmpty(firebaseUser)
         .then((seeded) => {
           if (seeded) {
-            try {
-              window.localStorage.setItem(SYNC_STORAGE_KEY, '1');
-            } catch {
-              // ignore storage unavailability
-            }
             notify('تمت تهيئة قاعدة بيانات ويكي فيلي السحابية بالمقالات والسير الذاتية المبدئية بنجاح.');
           }
         })
@@ -381,44 +622,96 @@ export default function App() {
       return;
     }
 
-    let alreadySynced = false;
-    try {
-      alreadySynced = window.localStorage.getItem(SYNC_STORAGE_KEY) === '1';
-    } catch {
-      alreadySynced = false;
+    const dbIdSet = new Set(firestoreArticleIds);
+    const hasMissingBuiltIn = BUILT_IN_SYNC_ARTICLE_IDS.some(
+      (id) => !dbIdSet.has(id) && !sessionDeletedIdsRef.current.has(id)
+    );
+    if (hasMissingBuiltIn && !seedingAttemptedRef.current) {
+      seedingAttemptedRef.current = true;
+      syncMissingBuiltInArticlesForAdmin([
+        ...firestoreArticleIds,
+        ...Array.from(sessionDeletedIdsRef.current)
+      ])
+        .then((syncedCount) => {
+          if (syncedCount > 0) {
+            notify(
+              `تمت مزامنة ${syncedCount} مقالة ومدخلاً جديداً من إصدار ويكي فيلي 2.0 إلى قاعدة البيانات بنجاح.`
+            );
+          }
+        })
+        .catch(() => {
+          seedingAttemptedRef.current = false;
+          notify('تعذرت مزامنة المقالات الجديدة مع قاعدة البيانات السحابية تلقائياً.', 'error');
+        });
     }
-    if (alreadySynced || seedingAttemptedRef.current) return;
-    seedingAttemptedRef.current = true;
 
-    const existingIds = articles.map((a) => a.id);
-    syncMissingBuiltInArticlesForAdmin(existingIds)
-      .then((syncedCount) => {
-        try {
-          window.localStorage.setItem(SYNC_STORAGE_KEY, '1');
-        } catch {
-          // ignore storage unavailability
-        }
-        if (syncedCount > 0) {
-          notify(
-            `تمت مزامنة ${syncedCount} سيرة ذاتية ومقالة موسوعية جديدة إلى قاعدة البيانات السحابية بنجاح.`
-          );
-        }
-      })
-      .catch(() => {
-        seedingAttemptedRef.current = false;
-      });
-  }, [authReady, firebaseUser, isAdmin, articlesLoadedFromDb, articlesEmptyInDb, articles]);
+    const builtInById = new Map(INITIAL_ARTICLES.map((art) => [art.id, art]));
+    const hasOutdatedBuiltIn = firestoreArticlesRef.current.some((docArt) => {
+      if (!BUILT_IN_REFRESH_ARTICLE_IDS.includes(docArt.id)) return false;
+      const builtIn = builtInById.get(docArt.id);
+      return Boolean(builtIn && (docArt.updatedAt || '') < (builtIn.updatedAt || ''));
+    });
+    if (hasOutdatedBuiltIn && !refreshAttemptedRef.current) {
+      refreshAttemptedRef.current = true;
+      void syncUpdatedBuiltInArticlesForAdmin(firestoreArticlesRef.current)
+        .then((refreshedCount) => {
+          if (refreshedCount > 0) {
+            notify(`تم تحديث ${refreshedCount} مقالة قائمة بأحدث بيانات إصدار ويكي فيلي 2.0.`);
+          }
+        })
+        .catch(() => {
+          refreshAttemptedRef.current = false;
+        });
+    }
+  }, [authReady, firebaseUser, isAdmin, articlesLoadedFromDb, articlesEmptyInDb, firestoreArticleIds]);
 
-  // تحديث اسم مدير التوثيق في سجلات Firestore القائمة تلقائياً عند دخول المشرف
+  // تحديث اسم مدير التوثيق + ترحيل المقالات القديمة إلى هيكلية البوابات التسع مرة واحدة عند دخول المشرف
   useEffect(() => {
     if (!authReady || !firebaseUser || !isAdmin || !articlesLoadedFromDb || articlesEmptyInDb) {
       return;
     }
-    if (supervisorRenameMigratedRef.current) return;
-    supervisorRenameMigratedRef.current = true;
-    void migrateSupervisorNameInFirestore().catch(() => {
-      supervisorRenameMigratedRef.current = false;
-    });
+    const MIGRATION_KEY = 'wiki_feyli_supervisor_migrated_v1';
+    try {
+      if (window.localStorage.getItem(MIGRATION_KEY) !== '1' && !supervisorRenameMigratedRef.current) {
+        supervisorRenameMigratedRef.current = true;
+        void migrateSupervisorNameInFirestore()
+          .then(() => {
+            try {
+              window.localStorage.setItem(MIGRATION_KEY, '1');
+            } catch {
+              // ignore storage unavailability
+            }
+          })
+          .catch(() => {
+            supervisorRenameMigratedRef.current = false;
+          });
+      }
+    } catch {
+      // ignore storage unavailability
+    }
+
+    const PORTAL_MIGRATION_KEY = 'wiki_feyli_9portal_migrated_v1';
+    try {
+      if (window.localStorage.getItem(PORTAL_MIGRATION_KEY) === '1') return;
+    } catch {
+      // ignore storage unavailability
+    }
+    if (portalMigrationAttemptedRef.current) return;
+    portalMigrationAttemptedRef.current = true;
+    void migrateLegacyFirestorePortalsForAdmin()
+      .then((migratedCount) => {
+        try {
+          window.localStorage.setItem(PORTAL_MIGRATION_KEY, '1');
+        } catch {
+          // ignore storage unavailability
+        }
+        if (migratedCount > 0) {
+          notify(`تم ترحيل ${migratedCount} مقالة في قاعدة البيانات إلى هيكلية البوابات التسع بنجاح.`);
+        }
+      })
+      .catch(() => {
+        portalMigrationAttemptedRef.current = false;
+      });
   }, [authReady, firebaseUser, isAdmin, articlesLoadedFromDb, articlesEmptyInDb]);
 
   // اشتراك المراجعات المعلقة وسجل الإشراف والمشرفين وإحصائيات المقالات حسب الصلاحية
@@ -478,22 +771,37 @@ export default function App() {
     }
   }, [members, activeMemberName]);
 
+  const hasExactSelectedArticle = useMemo(() => {
+    return articles.some((a) => a.id === selectedArticleId);
+  }, [articles, selectedArticleId]);
+
   const currentArticleBase = useMemo(() => {
     return articles.find((a) => a.id === selectedArticleId) ?? articles[0] ?? null;
   }, [articles, selectedArticleId]);
 
-  // اشتراك رسائل النقاش للمقالة المفتوحة
+  // اشتراك رسائل النقاش وإحصاءات المشاهدات للمقالة المفتوحة (إحصاءات المقالة للوحة التحكم فقط)
   useEffect(() => {
     if (!currentArticleBase || articlesEmptyInDb) {
       setActiveArticleTalkMessages(currentArticleBase?.talkMessages ?? []);
+      setActiveArticleFirestoreMetric(null);
       return;
     }
     const unsubTalk = subscribeArticleTalkMessages(
       currentArticleBase.id,
       setActiveArticleTalkMessages
     );
-    return () => unsubTalk();
-  }, [currentArticleBase?.id, articlesEmptyInDb]);
+    const unsubMetric =
+      isAdminRoute && adminInspectingArticle
+        ? subscribeArticleMetricById(currentArticleBase.id, setActiveArticleFirestoreMetric)
+        : () => {};
+    if (!(isAdminRoute && adminInspectingArticle)) {
+      setActiveArticleFirestoreMetric(null);
+    }
+    return () => {
+      unsubTalk();
+      unsubMetric();
+    };
+  }, [currentArticleBase?.id, articlesEmptyInDb, isAdminRoute, adminInspectingArticle]);
 
   const currentArticle = useMemo(() => {
     if (!currentArticleBase) return null;
@@ -504,6 +812,26 @@ export default function App() {
         : activeArticleTalkMessages
     };
   }, [currentArticleBase, articlesEmptyInDb, activeArticleTalkMessages]);
+
+  const currentArticleMetric = useMemo<ArticleMetricRecord | null>(() => {
+    if (!currentArticleBase) return null;
+    const fsForArticle =
+      activeArticleFirestoreMetric && activeArticleFirestoreMetric.articleId === currentArticleBase.id
+        ? activeArticleFirestoreMetric
+        : firestoreArticleMetrics[currentArticleBase.id];
+    const locForArticle = localArticleMetrics[currentArticleBase.id];
+    if (!fsForArticle && !locForArticle) return null;
+    const combined = mergeArticleMetrics(
+      fsForArticle ? { [currentArticleBase.id]: fsForArticle } : {},
+      locForArticle ? { [currentArticleBase.id]: locForArticle } : {}
+    );
+    return combined[currentArticleBase.id] ?? null;
+  }, [
+    currentArticleBase,
+    activeArticleFirestoreMetric,
+    firestoreArticleMetrics,
+    localArticleMetrics
+  ]);
 
   const pendingForCurrentArticle = useMemo(() => {
     if (!currentArticle) return [];
@@ -527,11 +855,39 @@ export default function App() {
   // تحديث وسوم SEO و OpenGraph و Canonical و Schema.org JSON-LD ديناميكياً لكل مسار
   useEffect(() => {
     if (isAdminRoute) {
-      applySeoMetadata({ kind: 'admin' }, settings);
+      applySeoMetadata({ kind: 'admin' }, settings, lang);
+      return;
+    }
+    if (publicPage === 'about') {
+      applySeoMetadata({ kind: 'about', articles }, settings, lang);
+      return;
+    }
+    if (publicPage === 'search') {
+      applySeoMetadata({ kind: 'search', query: searchQuery }, settings, lang);
+      return;
+    }
+    if (publicPage === 'legal') {
+      applySeoMetadata({ kind: 'legal' }, settings, lang);
+      return;
+    }
+    if (publicPage === 'contributions') {
+      applySeoMetadata({ kind: 'contributions' }, settings, lang);
+      return;
+    }
+    if (publicPage === 'sitemap') {
+      applySeoMetadata({ kind: 'sitemap', articles }, settings, lang);
+      return;
+    }
+    if (publicPage === 'not-found' || (publicPage === 'article' && !hasExactSelectedArticle)) {
+      applySeoMetadata(
+        { kind: 'not-found', path: notFoundPath || window.location.pathname },
+        settings,
+        lang
+      );
       return;
     }
     if (publicPage === 'article' && currentArticle) {
-      applySeoMetadata({ kind: 'article', article: currentArticle }, settings);
+      applySeoMetadata({ kind: 'article', article: currentArticle }, settings, lang);
       return;
     }
     if (publicPage === 'directory') {
@@ -543,21 +899,26 @@ export default function App() {
           subcategory: selectedSubcategory,
           filteredArticles: directoryFilteredArticles
         },
-        settings
+        settings,
+        lang
       );
       return;
     }
-    applySeoMetadata({ kind: 'home', articles }, settings);
+    applySeoMetadata({ kind: 'home', articles }, settings, lang);
   }, [
     isAdminRoute,
     publicPage,
     currentArticle,
+    hasExactSelectedArticle,
+    searchQuery,
+    notFoundPath,
     selectedPortal,
     selectedCategory,
     selectedSubcategory,
     directoryFilteredArticles,
     articles,
-    settings
+    settings,
+    lang
   ]);
 
   // ---------------- دوال تسجيل الدخول والخروج عبر Google ----------------
@@ -598,6 +959,48 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleNavigateAbout = () => {
+    pushRoutePath(getAboutPath());
+    setIsAdminRoute(false);
+    setAdminInspectingArticle(false);
+    setPublicPage('about');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleNavigateSearch = (query = '') => {
+    const trimmed = query.trim();
+    setSearchQuery(trimmed);
+    pushRoutePath(getSearchPath(trimmed));
+    setIsAdminRoute(false);
+    setAdminInspectingArticle(false);
+    setPublicPage('search');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleNavigateLegal = () => {
+    pushRoutePath(getLegalPath());
+    setIsAdminRoute(false);
+    setAdminInspectingArticle(false);
+    setPublicPage('legal');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleNavigateContributions = () => {
+    pushRoutePath(getContributionsPath());
+    setIsAdminRoute(false);
+    setAdminInspectingArticle(false);
+    setPublicPage('contributions');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleNavigateSitemap = () => {
+    pushRoutePath(getSitemapPath());
+    setIsAdminRoute(false);
+    setAdminInspectingArticle(false);
+    setPublicPage('sitemap');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleOpenDirectory = () => {
     setSelectedPortal('الكل');
     setSelectedCategory('الكل');
@@ -634,18 +1037,14 @@ export default function App() {
     }
   };
 
+  const wikiAutoLinkIndex = useMemo(() => buildWikiAutoLinkIndex(articles), [articles]);
+
   const resolveWikiLinkHref = useMemo(() => {
-    const aliasMap: Record<string, string> = {
-      'بغداد': 'khanaqin-mandali-places',
-      'محافظة ديالى': 'khanaqin-mandali-places',
-      'محافظة واسط': 'khanaqin-mandali-places',
-      'لهجة فيلية': 'hora-feyli-music-arts'
-    };
     return (targetTitle: string): string | null => {
       const normalized = targetTitle.trim();
       const exactArticle = articles.find((a) => a.name === normalized);
       if (exactArticle) return getArticlePath(exactArticle.id);
-      const aliasedId = aliasMap[normalized];
+      const aliasedId = wikiAutoLinkIndex.aliasToArticleId[normalized];
       if (aliasedId && articles.some((a) => a.id === aliasedId)) {
         return getArticlePath(aliasedId);
       }
@@ -657,7 +1056,78 @@ export default function App() {
       }
       return null;
     };
-  }, [articles]);
+  }, [articles, wikiAutoLinkIndex]);
+
+  const resolveWikiLinkPreview = useMemo(() => {
+    const buildExcerpt = (rawSummary: string, maxLen = 210): string => {
+      const clean = stripWikitext(rawSummary);
+      if (clean.length <= maxLen) return clean;
+      const cut = clean.slice(0, maxLen);
+      const lastSpace = cut.lastIndexOf(' ');
+      return `${(lastSpace > 120 ? cut.slice(0, lastSpace) : cut).trim()}…`;
+    };
+
+    return (targetTitle: string): WikiLinkPreview | null => {
+      const normalized = targetTitle.trim();
+      if (!normalized) return null;
+
+      const aliasedId = wikiAutoLinkIndex.aliasToArticleId[normalized];
+      const matchedArticle =
+        articles.find((a) => a.name === normalized) ??
+        (aliasedId ? articles.find((a) => a.id === aliasedId) : undefined);
+
+      if (matchedArticle) {
+        const stubInfo = evaluateArticleStubStatus(matchedArticle);
+        return {
+          kind: 'article',
+          articleId: matchedArticle.id,
+          title: matchedArticle.name,
+          subtitle: matchedArticle.subtitle,
+          portal: matchedArticle.portal,
+          summary: buildExcerpt(matchedArticle.summary),
+          imageUrl: matchedArticle.imageUrl,
+          initials: matchedArticle.initials,
+          accentTone: matchedArticle.accentTone,
+          isStub: stubInfo.isStub,
+          isFeatured: Boolean(matchedArticle.isFeatured)
+        };
+      }
+
+      const categoryArticles = articles.filter((a) => a.categories.includes(normalized));
+      if (categoryArticles.length > 0) {
+        return {
+          kind: 'category',
+          title: normalized,
+          count: categoryArticles.length,
+          summary: `يجمع هذا التصنيف ${categoryArticles.length} ${
+            categoryArticles.length === 1 ? 'مقالة موثقة' : 'مقالات موثقة'
+          } في ويكي فيلي مرتبطة بموضوع «${normalized}».`,
+          relatedTitles: categoryArticles.slice(0, 3).map((a) => a.name)
+        };
+      }
+
+      const subcategoryArticles = articles.filter((a) =>
+        getEffectiveSubcategories(a).includes(normalized)
+      );
+      if (subcategoryArticles.length > 0) {
+        return {
+          kind: 'subcategory',
+          title: normalized,
+          count: subcategoryArticles.length,
+          summary: `تصنيف فرعي يضم ${subcategoryArticles.length} ${
+            subcategoryArticles.length === 1 ? 'مقالة موثقة' : 'مقالات موثقة'
+          } حول «${normalized}» داخل الموسوعة.`,
+          relatedTitles: subcategoryArticles.slice(0, 3).map((a) => a.name)
+        };
+      }
+
+      return {
+        kind: 'missing',
+        title: normalized,
+        summary: `لم تُكتب مقالة مستقلة بعنوان «${normalized}» بعد في ويكي فيلي. انقر للبدء بكتابتها الآن ليتم ربطها تلقائياً باللون الأزرق في جميع المقالات.`
+      };
+    };
+  }, [articles, wikiAutoLinkIndex]);
 
   const handleWikiLinkClick = (targetTitle: string, fromAdmin = false) => {
     const normalized = targetTitle.trim();
@@ -667,13 +1137,7 @@ export default function App() {
       return;
     }
 
-    const aliasMap: Record<string, string> = {
-      'بغداد': 'khanaqin-mandali-places',
-      'محافظة ديالى': 'khanaqin-mandali-places',
-      'محافظة واسط': 'khanaqin-mandali-places',
-      'لهجة فيلية': 'hora-feyli-music-arts'
-    };
-    const aliasedId = aliasMap[normalized];
+    const aliasedId = wikiAutoLinkIndex.aliasToArticleId[normalized];
     if (aliasedId && articles.some((a) => a.id === aliasedId)) {
       handleOpenArticle(aliasedId, 'read', fromAdmin);
       return;
@@ -696,10 +1160,7 @@ export default function App() {
       }
     }
 
-    notify(
-      `صفحة «${normalized}» غير منشأة بشكل مستقل بعد؛ يمكنك إضافتها من زر «أنشئ مقالة».`,
-      'info'
-    );
+    openNewArticleModal(normalized);
   };
 
   const handleSelectPortal = (portal: WikiPortal | 'الكل') => {
@@ -708,8 +1169,21 @@ export default function App() {
     setSelectedPortal(portal);
     setSelectedCategory('الكل');
     setSelectedSubcategory('الكل');
+    setFocusedMapArticleId(null);
     setPublicPage('directory');
     pushRoutePath(getPortalPath(portal));
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenPlaceOnMap = (articleId: string) => {
+    setIsAdminRoute(false);
+    setAdminInspectingArticle(false);
+    setSelectedPortal('المدن والمعالم والأسواق');
+    setSelectedCategory('الكل');
+    setSelectedSubcategory('الكل');
+    setFocusedMapArticleId(articleId);
+    setPublicPage('directory');
+    pushRoutePath(getPortalPath('المدن والمعالم والأسواق'));
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -833,6 +1307,180 @@ export default function App() {
       notify('تم حفظ إعدادات النظام العام لويكي فيلي في السحابة بنجاح.');
     } catch {
       notify('تعذر حفظ إعدادات النظام.', 'error');
+    }
+  };
+
+  // ---------------- إدارة «اقتباس اليوم» من التراث الفيلي ----------------
+  const ensureQuotesSeededForAdmin = async (): Promise<boolean> => {
+    if (!quotesEmptyInDb) return true;
+    try {
+      await seedDefaultQuotesIfEmpty();
+      quoteSeedingAttemptedRef.current = true;
+      return true;
+    } catch {
+      notify('تعذر تهيئة مكتبة اقتباسات التراث الفيلي في قاعدة البيانات.', 'error');
+      return false;
+    }
+  };
+
+  const handleSaveHeritageQuote = async (payload: {
+    id?: string;
+    text: string;
+    originalText: string;
+    author: string;
+    source: string;
+    theme: HeritageQuoteTheme;
+    isActive: boolean;
+    isPinned: boolean;
+    scheduledDate: string;
+  }) => {
+    if (!isAdmin || !firebaseUser) return;
+    const ready = await ensureQuotesSeededForAdmin();
+    if (!ready) return;
+
+    const todayDate = formatCurrentTimestamp().slice(0, 10);
+    const isEditing = Boolean(payload.id && heritageQuotes.some((q) => q.id === payload.id));
+    try {
+      await upsertHeritageQuoteInFirestore({
+        quote: {
+          ...payload,
+          updatedBy: activeMemberName,
+          updatedAtDisplay: todayDate
+        },
+        existingQuotes: heritageQuotes
+      });
+      notify(
+        payload.isPinned
+          ? 'تم حفظ الاقتباس وتثبيته كـ «اقتباس اليوم» في الصفحة الرئيسية بنجاح.'
+          : isEditing
+            ? 'تم تحديث الاقتباس التراثي في قاعدة البيانات بنجاح.'
+            : 'تمت إضافة الاقتباس التراثي الجديد إلى مكتبة «اقتباس اليوم» بنجاح.'
+      );
+    } catch {
+      notify('تعذر حفظ الاقتباس في قاعدة البيانات. يرجى المحاولة مرة أخرى.', 'error');
+    }
+  };
+
+  const handlePinHeritageQuote = async (quoteId: string, pin: boolean) => {
+    if (!isAdmin || !firebaseUser) return;
+    const ready = await ensureQuotesSeededForAdmin();
+    if (!ready) return;
+
+    const todayDate = formatCurrentTimestamp().slice(0, 10);
+    try {
+      await pinHeritageQuoteInFirestore({
+        quoteId,
+        pin,
+        existingQuotes: heritageQuotes,
+        updatedBy: activeMemberName,
+        updatedAtDisplay: todayDate
+      });
+      notify(
+        pin
+          ? 'تم تثبيت الاقتباس المحدد كـ «اقتباس اليوم» على الصفحة الرئيسية.'
+          : 'تم إلغاء التثبيت والعودة إلى التدوير اليومي التلقائي للاقتباسات.',
+        'info'
+      );
+    } catch {
+      notify('تعذر تحديث حالة تثبيت الاقتباس.', 'error');
+    }
+  };
+
+  const handleToggleHeritageQuoteActive = async (quoteId: string, isActive: boolean) => {
+    if (!isAdmin || !firebaseUser) return;
+    const ready = await ensureQuotesSeededForAdmin();
+    if (!ready) return;
+
+    const activeCount = heritageQuotes.filter((q) => q.isActive).length;
+    if (!isActive && activeCount <= 1) {
+      notify('يجب الإبقاء على اقتباس مفعّل واحد على الأقل للعرض في الصفحة الرئيسية.', 'error');
+      return;
+    }
+
+    const todayDate = formatCurrentTimestamp().slice(0, 10);
+    try {
+      await toggleHeritageQuoteActiveInFirestore({
+        quoteId,
+        isActive,
+        updatedBy: activeMemberName,
+        updatedAtDisplay: todayDate
+      });
+      notify(
+        isActive
+          ? 'تم تفعيل الاقتباس ضمن التدوير اليومي.'
+          : 'تم إيقاف الاقتباس مؤقتاً عن التدوير اليومي.',
+        'info'
+      );
+    } catch {
+      notify('تعذر تحديث حالة تفعيل الاقتباس.', 'error');
+    }
+  };
+
+  const handleDeleteHeritageQuote = async (quoteId: string) => {
+    if (!isAdmin || !firebaseUser) return;
+    if (heritageQuotes.length <= 1) {
+      notify('لا يمكن حذف الاقتباس الوحيد المتبقي في المكتبة.', 'error');
+      return;
+    }
+    const ready = await ensureQuotesSeededForAdmin();
+    if (!ready) return;
+
+    try {
+      await deleteHeritageQuoteInFirestore(quoteId);
+      notify('تم حذف الاقتباس من مكتبة التراث الفيلي.', 'info');
+    } catch {
+      notify('تعذر حذف الاقتباس من قاعدة البيانات.', 'error');
+    }
+  };
+
+  // ---------------- إدارة معرض الفيديو والصور (بوابة الفيديو والصور) ----------------
+  const ensureMediaSeededForAdmin = async (): Promise<boolean> => {
+    if (!mediaEmptyInDb) return true;
+    try {
+      await seedDefaultMediaGalleryIfEmpty(activeMemberName);
+      mediaSeedingAttemptedRef.current = true;
+      return true;
+    } catch {
+      notify('تعذر تهيئة معرض الفيديو والصور في قاعدة البيانات.', 'error');
+      return false;
+    }
+  };
+
+  const handleSaveMediaItem = async (
+    payload: Omit<MediaGalleryItem, 'id'> & { id?: string }
+  ) => {
+    if (!isAdmin || !firebaseUser) return;
+    const ready = await ensureMediaSeededForAdmin();
+    if (!ready) return;
+
+    try {
+      await upsertMediaGalleryItemInFirestore({
+        item: {
+          ...payload,
+          createdBy: payload.createdBy || activeMemberName
+        },
+        existingItems: mediaGallery
+      });
+      notify(
+        payload.id
+          ? `تم تحديث مادة «${payload.title}» في بوابة الفيديو والصور.`
+          : `تمت إضافة «${payload.title}» إلى بوابة الفيديو والصور بنجاح.`
+      );
+    } catch {
+      notify('تعذر حفظ المادة في بوابة الفيديو والصور.', 'error');
+    }
+  };
+
+  const handleDeleteMediaItem = async (mediaId: string) => {
+    if (!isAdmin || !firebaseUser) return;
+    const ready = await ensureMediaSeededForAdmin();
+    if (!ready) return;
+
+    try {
+      await deleteMediaGalleryItemInFirestore(mediaId);
+      notify('تم حذف المادة من معرض الفيديو والصور.', 'info');
+    } catch {
+      notify('تعذر حذف المادة من معرض الفيديو والصور.', 'error');
     }
   };
 
@@ -1122,6 +1770,55 @@ export default function App() {
     }
   };
 
+  const handleRollbackRevision = async (
+    articleId: string,
+    targetSnapshot: ArticleSnapshot,
+    revisionLabel: string
+  ) => {
+    if (!isAdmin || !firebaseUser) return;
+    const target = articles.find((a) => a.id === articleId);
+    if (!target) return;
+
+    if (articlesEmptyInDb) {
+      try {
+        await seedInitialFirestoreDataIfEmpty(firebaseUser);
+        seedingAttemptedRef.current = true;
+      } catch {
+        notify('تعذر تهيئة أرشيف المقالات قبل استرجاع النسخة.', 'error');
+        return;
+      }
+    }
+
+    const timestamp = formatCurrentTimestamp();
+    const todayDate = timestamp.slice(0, 10);
+    const nextHistory = [
+      ...target.history,
+      {
+        id: `rev-${Date.now().toString().slice(-5)}`,
+        timestamp,
+        author: activeMemberName,
+        approver: activeMemberName,
+        summary: `استرجاع نسخة ${revisionLabel}`,
+        status: 'approved' as const,
+        snapshot: targetSnapshot
+      }
+    ];
+
+    try {
+      await publishArticleEditInFirestore(
+        articleId,
+        targetSnapshot,
+        nextHistory,
+        todayDate
+      );
+      trackArticleEvent(articleId, 'interaction');
+      setArticleTab('read');
+      notify(`تم استرجاع نسخة (${revisionLabel}) لمقالة «${target.name}» بنجاح.`);
+    } catch {
+      notify('تعذر استرجاع النسخة التاريخية في قاعدة البيانات.', 'error');
+    }
+  };
+
   const handleAddTalkMessage = async ({
     articleId,
     author,
@@ -1180,7 +1877,12 @@ export default function App() {
     imageCaption,
     categories,
     subcategories,
-    isStub
+    isStub,
+    historicalEra,
+    historicalAdminDivision,
+    coordinates,
+    geographicLocation,
+    administrativeRegion
   }: {
     articleId: string;
     portal: WikiPortal;
@@ -1191,6 +1893,11 @@ export default function App() {
     categories: string[];
     subcategories?: string[];
     isStub?: boolean;
+    historicalEra?: string;
+    historicalAdminDivision?: string;
+    coordinates?: string;
+    geographicLocation?: string;
+    administrativeRegion?: string;
   }) => {
     if (!isAdmin || !firebaseUser) return;
 
@@ -1211,6 +1918,11 @@ export default function App() {
     }
 
     const todayDate = formatCurrentTimestamp().slice(0, 10);
+    const hasPlaceClassification =
+      portal === 'المدن والمعالم والأسواق' ||
+      historicalEra !== undefined ||
+      historicalAdminDivision !== undefined ||
+      coordinates !== undefined;
     try {
       await updateArticleControlsInFirestore(articleId, {
         portal,
@@ -1221,11 +1933,116 @@ export default function App() {
         categories,
         subcategories,
         isStub,
+        historicalEra,
+        historicalAdminDivision,
+        coordinates,
+        geographicLocation,
+        administrativeRegion,
         updatedAt: todayDate
       });
-      notify('تم حفظ إعدادات تحكم الصفحة والتصنيفات ووسم البذرة في قاعدة البيانات بنجاح.');
+      notify(
+        hasPlaceClassification
+          ? 'تم حفظ إعدادات تحكم الصفحة وتصنيف الموقع الجغرافي وربطه تلقائياً بخرائط الموقع بنجاح.'
+          : 'تم حفظ إعدادات تحكم الصفحة والتصنيفات ووسم البذرة في قاعدة البيانات بنجاح.'
+      );
     } catch {
       notify('تعذر حفظ إعدادات تحكم الصفحة.', 'error');
+    }
+  };
+
+  const handleLinkCategoryToPortal = async (payload: {
+    portal: WikiPortal;
+    categoryName: string;
+    categoryKind: TaxonomyCategoryKind;
+    alsoSyncArticles: boolean;
+  }) => {
+    if (!isAdmin || !firebaseUser) return;
+
+    const cleanName = payload.categoryName.trim();
+    if (!cleanName) return;
+
+    const existing = portalTaxonomy[payload.portal];
+    const baseMain = existing ? [...existing.mainCategories] : [];
+    const baseSub = existing
+      ? [...existing.subcategories]
+      : [...(PORTAL_SUBCATEGORY_SUGGESTIONS[payload.portal] ?? [])];
+
+    const nextMain =
+      payload.categoryKind === 'main'
+        ? Array.from(new Set([...baseMain, cleanName]))
+        : baseMain;
+    const nextSub =
+      payload.categoryKind === 'sub'
+        ? Array.from(new Set([...baseSub, cleanName]))
+        : baseSub;
+
+    const todayDate = formatCurrentTimestamp().slice(0, 10);
+
+    try {
+      await upsertPortalTaxonomyInFirestore({
+        portal: payload.portal,
+        mainCategories: nextMain,
+        subcategories: nextSub,
+        updatedBy: activeMemberName,
+        updatedAtDisplay: todayDate
+      });
+
+      let movedCount = 0;
+      if (payload.alsoSyncArticles && !articlesEmptyInDb) {
+        movedCount = await batchReassignCategoryArticlesPortalInFirestore({
+          articles,
+          categoryName: cleanName,
+          categoryKind: payload.categoryKind,
+          targetPortal: payload.portal,
+          updatedAt: todayDate
+        });
+      }
+
+      notify(
+        movedCount > 0
+          ? `تم ربط «${cleanName}» ببوابة «${payload.portal}» ونقل ${movedCount} مقالة مرتبطة إليها.`
+          : `تم ربط «${cleanName}» ببوابة «${payload.portal}» وحفظه في قاعدة البيانات.`
+      );
+    } catch {
+      notify('تعذر حفظ ربط التصنيف بالبوابة في قاعدة البيانات.', 'error');
+    }
+  };
+
+  const handleUnlinkCategoryFromPortal = async (payload: {
+    portal: WikiPortal;
+    categoryName: string;
+    categoryKind: TaxonomyCategoryKind;
+  }) => {
+    if (!isAdmin || !firebaseUser) return;
+
+    const existing = portalTaxonomy[payload.portal];
+    const baseMain = existing ? [...existing.mainCategories] : [];
+    const baseSub = existing
+      ? [...existing.subcategories]
+      : [...(PORTAL_SUBCATEGORY_SUGGESTIONS[payload.portal] ?? [])];
+
+    const nextMain =
+      payload.categoryKind === 'main'
+        ? baseMain.filter((c) => c !== payload.categoryName)
+        : baseMain;
+    const nextSub =
+      payload.categoryKind === 'sub'
+        ? baseSub.filter((s) => s !== payload.categoryName)
+        : baseSub;
+
+    const todayDate = formatCurrentTimestamp().slice(0, 10);
+
+    try {
+      await upsertPortalTaxonomyInFirestore({
+        portal: payload.portal,
+        mainCategories: nextMain,
+        subcategories: nextSub,
+        updatedBy: activeMemberName,
+        updatedAtDisplay: todayDate
+      });
+      notify(`تم فك ربط «${payload.categoryName}» عن بوابة «${payload.portal}».`);
+    } catch {
+      notify('تعذر فك ربط التصنيف عن البوابة.', 'error');
     }
   };
 
@@ -1310,7 +2127,9 @@ export default function App() {
     }
     const target = articles.find((a) => a.id === articleId);
     try {
+      sessionDeletedIdsRef.current.add(articleId);
       await deleteArticleInFirestore(articleId);
+      setArticles((prev) => prev.filter((a) => a.id !== articleId));
       if (isAdminRoute) {
         setAdminInspectingArticle(false);
       } else {
@@ -1319,13 +2138,14 @@ export default function App() {
       }
       notify(`تم حذف صفحة «${target?.name ?? ''}» من الفهرس.`, 'info');
     } catch {
+      sessionDeletedIdsRef.current.delete(articleId);
       notify('تعذر حذف المقالة من قاعدة البيانات.', 'error');
     }
   };
 
   const handleImportJson = async (rawText: string) => {
     if (!isAdmin || !firebaseUser) return;
-    const imported = validateAndParseImportJson(rawText);
+    const imported = wikiStore.parseImportJson(rawText, articles);
     if (!imported) {
       notify('ملف JSON غير صالح أو لا يطابق بنية بيانات الموسوعة.', 'error');
       return;
@@ -1365,7 +2185,7 @@ export default function App() {
       userRole: isAdmin ? 'moderator' : 'visitor',
       settings
     };
-    exportEncyclopediaJson(snapshotState);
+    wikiStore.exportEncyclopediaBackup(snapshotState);
     notify('تم تصدير النسخة الاحتياطية الكاملة بصيغة JSON.');
   };
 
@@ -1373,7 +2193,7 @@ export default function App() {
     notice && (
       <div
         role="status"
-        className={`mb-5 p-3.5 rounded border-r-4 text-xs flex items-center justify-between shadow-2xs ${
+        className={`mb-5 p-3.5 rounded-xs border text-xs flex items-center justify-between shadow-2xs ${
           notice.tone === 'error'
             ? 'bg-red-50 border-[#d33] text-red-950'
             : notice.tone === 'info'
@@ -1400,6 +2220,9 @@ export default function App() {
       </div>
     );
 
+  const brand = getSiteBrand(lang, settings.siteName, settings.siteSubtitle);
+  const BackArrowIcon = isRtl ? ArrowRight : ArrowLeft;
+
   // ---------------- واجهة الإدارة المستقلة (/admin) ----------------
   if (isAdminRoute) {
     if (!authReady) {
@@ -1407,7 +2230,7 @@ export default function App() {
         <div className="min-h-screen flex items-center justify-center bg-[#f8f9fa] text-[#202122] p-4">
           <div className="bg-white border border-[#a2a9b1] rounded-md p-6 flex items-center gap-3 text-sm shadow-xs">
             <Loader2 className="w-5 h-5 animate-spin text-[#3366cc]" aria-hidden="true" />
-            <span>جارٍ التحقق من جلسة الإدارة...</span>
+            <span>{isEn ? 'Verifying administrator session…' : 'جارٍ التحقق من جلسة الإدارة...'}</span>
           </div>
         </div>
       );
@@ -1423,16 +2246,18 @@ export default function App() {
               </div>
               <div>
                 <h1 className="wiki-title text-xl font-bold text-[#202122]">
-                  تسجيل الدخول إلى لوحة الإدارة
+                  {isEn ? 'Admin Portal Sign In' : 'تسجيل الدخول إلى لوحة الإدارة'}
                 </h1>
                 <p className="text-xs text-[#54595d]">
-                  {settings.siteName} — بوابة الإشراف المستقلة (/admin)
+                  {brand.name} — {isEn ? 'Editorial Governance Portal (/admin)' : 'بوابة الإشراف المستقلة (/admin)'}
                 </p>
               </div>
             </div>
 
             <p className="text-xs leading-relaxed text-[#54595d]">
-              هذه البوابة مخصصة لهيئة الإشراف في ويكي فيلي لمراجعة المساهمات المعلقة وإدارة صفحات الموسوعة والأعضاء. يرجى تسجيل الدخول بحساب Google المعتمد.
+              {isEn
+                ? 'This portal is reserved for Wiki Feyli editorial supervisors to review pending contributions and manage encyclopedia pages and members. Please sign in with your authorized Google account.'
+                : 'هذه البوابة مخصصة لهيئة الإشراف في ويكي فيلي لمراجعة المساهمات المعلقة وإدارة صفحات الموسوعة والأعضاء. يرجى تسجيل الدخول بحساب Google المعتمد.'}
             </p>
 
             {authError && (
@@ -1455,7 +2280,13 @@ export default function App() {
                   <LogIn className="w-4 h-4" aria-hidden="true" />
                 )}
                 <span>
-                  {isSigningIn ? 'جارٍ تسجيل الدخول...' : 'تسجيل الدخول عبر Google'}
+                  {isSigningIn
+                    ? isEn
+                      ? 'Signing in…'
+                      : 'جارٍ تسجيل الدخول...'
+                    : isEn
+                      ? 'Sign in with Google'
+                      : 'تسجيل الدخول عبر Google'}
                 </span>
               </button>
 
@@ -1464,8 +2295,10 @@ export default function App() {
                 onClick={navigateExitAdmin}
                 className="w-full py-2 px-4 bg-white hover:bg-[#f8f9fa] text-[#202122] border border-[#a2a9b1] text-xs font-semibold rounded flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>العودة إلى الواجهة العامة للموسوعة</span>
+                <BackArrowIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>
+                  {isEn ? 'Return to Public Encyclopedia' : 'العودة إلى الواجهة العامة للموسوعة'}
+                </span>
               </button>
             </div>
           </div>
@@ -1483,10 +2316,10 @@ export default function App() {
               </div>
               <div>
                 <h1 className="wiki-title text-xl font-bold text-[#202122]">
-                  حساب غير مخوّل للإدارة
+                  {isEn ? 'Unauthorized Account' : 'حساب غير مخوّل للإدارة'}
                 </h1>
                 <p className="text-xs text-[#54595d]">
-                  تم تسجيل الدخول بـ:{' '}
+                  {isEn ? 'Signed in as: ' : 'تم تسجيل الدخول بـ: '}
                   <span dir="ltr" className="font-mono-tabular font-semibold text-[#202122]">
                     {firebaseUser.email}
                   </span>
@@ -1495,7 +2328,9 @@ export default function App() {
             </div>
 
             <p className="text-xs leading-relaxed text-[#54595d]">
-              هذا الحساب لا يمتلك صلاحية الوصول إلى لوحة التحكم الإدارية في ويكي فيلي. يمكنك التبديل إلى حساب المشرف المعتمد أو العودة لتصفح الموسوعة والمساهمة فيها.
+              {isEn
+                ? 'This account does not have administrative privileges on Wiki Feyli. You can switch to an authorized supervisor account or return to browse and contribute.'
+                : 'هذا الحساب لا يمتلك صلاحية الوصول إلى لوحة التحكم الإدارية في ويكي فيلي. يمكنك التبديل إلى حساب المشرف المعتمد أو العودة لتصفح الموسوعة والمساهمة فيها.'}
             </p>
 
             <div className="space-y-2.5 pt-1">
@@ -1505,15 +2340,17 @@ export default function App() {
                 className="w-full py-2.5 px-4 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs font-bold rounded flex items-center justify-center gap-2 cursor-pointer"
               >
                 <LogOut className="w-4 h-4" aria-hidden="true" />
-                <span>تسجيل الخروج والتبديل بحساب آخر</span>
+                <span>
+                  {isEn ? 'Sign Out & Switch Account' : 'تسجيل الخروج والتبديل بحساب آخر'}
+                </span>
               </button>
               <button
                 type="button"
                 onClick={navigateExitAdmin}
                 className="w-full py-2 px-4 bg-white hover:bg-[#f8f9fa] text-[#202122] border border-[#a2a9b1] text-xs font-semibold rounded flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>العودة إلى الموسوعة</span>
+                <BackArrowIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{isEn ? 'Return to Encyclopedia' : 'العودة إلى الموسوعة'}</span>
               </button>
             </div>
           </div>
@@ -1526,20 +2363,39 @@ export default function App() {
         {adminInspectingArticle && currentArticle ? (
           <div className="min-h-screen flex flex-col bg-white text-[#202122]">
             <header className="sticky top-0 z-40 bg-[#f8f9fa] border-b border-[#a2a9b1] px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-2.5 text-xs">
-                <ShieldCheck className="w-4 h-4 text-[#14866d]" />
-                <span className="font-bold text-[#202122]">
-                  معاينة وتحكم الصفحة من وضع الإدارة ({activeMemberName})
+              <div className="flex items-center gap-2.5 text-xs min-w-0">
+                <ShieldCheck className="w-4 h-4 text-[#14866d] shrink-0" />
+                <span className="font-bold text-[#202122] truncate">
+                  {isEn
+                    ? `Admin Page Preview & Control (${activeMemberName})`
+                    : `معاينة وتحكم الصفحة من وضع الإدارة (${activeMemberName})`}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={toggleLang}
+                  title={isEn ? 'التبديل إلى العربية' : 'Switch to English'}
+                  className="px-2.5 py-1.5 bg-white hover:bg-[#eaf3ff] text-[#202122] border border-[#a2a9b1] text-xs font-semibold rounded inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Globe className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
+                  <span>{isEn ? 'العربية' : 'EN'}</span>
+                </button>
                 <button
                   type="button"
                   role="switch"
                   aria-checked={isDarkMode}
                   onClick={handleToggleDarkMode}
-                  title={isDarkMode ? 'العودة للوضع النهاري' : 'تفعيل وضع القراءة الليلي'}
-                  className="px-2.5 py-1.5 bg-white hover:bg-[#eaf3ff] text-[#202122] border border-[#a2a9b1] text-xs font-semibold rounded inline-flex items-center gap-1.5 cursor-pointer"
+                  title={
+                    isDarkMode
+                      ? isEn
+                        ? 'Switch to light mode'
+                        : 'العودة للوضع النهاري'
+                      : isEn
+                        ? 'Switch to dark mode'
+                        : 'تفعيل وضع القراءة الليلي'
+                  }
+                  className="px-2.5 py-1.5 bg-white hover:bg-[#eaf3ff] text-[#202122] border border-[#a2a9b1] text-xs font-semibold rounded inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   {isDarkMode ? (
                     <Sun className="w-3.5 h-3.5 text-[#ac6600]" aria-hidden="true" />
@@ -1547,16 +2403,24 @@ export default function App() {
                     <Moon className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
                   )}
                   <span className="hidden sm:inline">
-                    {isDarkMode ? 'وضع نهاري' : 'وضع ليلي'}
+                    {isDarkMode
+                      ? isEn
+                        ? 'Light'
+                        : 'وضع نهاري'
+                      : isEn
+                        ? 'Dark'
+                        : 'وضع ليلي'}
                   </span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setAdminInspectingArticle(false)}
-                  className="px-3 py-1.5 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs font-bold rounded inline-flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-1.5 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs font-bold rounded inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
-                  <ArrowRight className="w-3.5 h-3.5" />
-                  <span>العودة إلى لوحة الإدارة /admin</span>
+                  <BackArrowIcon className="w-3.5 h-3.5" />
+                  <span>
+                    {isEn ? 'Back to Admin Dashboard' : 'العودة إلى لوحة الإدارة /admin'}
+                  </span>
                 </button>
               </div>
             </header>
@@ -1565,28 +2429,34 @@ export default function App() {
               <ArticleView
                 key={`admin-${currentArticle.id}-${currentArticle.updatedAt}-${currentArticle.imageUrl ?? ''}`}
                 article={currentArticle}
+                articleMetric={currentArticleMetric}
                 pendingForArticle={pendingForCurrentArticle}
                 members={members}
                 activeMemberName={activeMemberName}
                 activeTab={articleTab}
                 isAdminSession={true}
                 showPageControlTab={true}
+                showViewsChart={true}
                 isSignedIn={Boolean(firebaseUser?.emailVerified)}
                 userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
                 onSignIn={handleSignInWithGoogle}
                 settings={settings}
                 canDeleteArticle={articles.length > 1}
                 existingTitles={existingTitles}
+                autoLinkIndex={wikiAutoLinkIndex}
                 onWikiLinkClick={(title) => handleWikiLinkClick(title, true)}
                 resolveWikiLinkHref={resolveWikiLinkHref}
+                resolveWikiLinkPreview={resolveWikiLinkPreview}
                 onNavigateHome={navigateExitAdmin}
                 onTabChange={setArticleTab}
                 onSelectPortal={handleSelectPortal}
                 onSelectCategory={handleSelectGlobalCategory}
                 onSelectSubcategory={handleSelectGlobalSubcategory}
+                onOpenPlaceOnMap={handleOpenPlaceOnMap}
                 onSubmitEditProposal={handleSubmitEditProposal}
                 onApproveRevision={handleApproveRevision}
                 onRejectRevision={handleRejectRevision}
+                onRollbackRevision={handleRollbackRevision}
                 onAddTalkMessage={handleAddTalkMessage}
                 onUpdatePageControls={handleUpdatePageControls}
                 onQuickToggleTag={handleQuickToggleArticleTag}
@@ -1601,37 +2471,68 @@ export default function App() {
                 {renderNotice()}
               </div>
             )}
-            <DashboardView
-              articles={articles}
-              articleMetrics={mergedArticleMetrics}
-              pendingRevisions={pendingRevisions}
-              reviewLog={reviewLog}
-              members={members}
-              activeMemberName={activeMemberName}
-              adminEmail={firebaseUser.email}
-              onSignOut={handleSignOut}
-              settings={settings}
-              onExitAdmin={navigateExitAdmin}
-              onChangeActiveMember={handleChangeActiveMember}
-              onAddMember={handleAddMember}
-              onToggleMemberStatus={handleToggleMemberStatus}
-              onRemoveMember={handleRemoveMember}
-              onOpenArticle={(id) => handleOpenArticle(id, 'read', true)}
-              onOpenPageControl={(id) => handleOpenArticle(id, 'control', true)}
-              onToggleArticleStub={handleToggleArticleStub}
-              onOpenNewArticle={() => setIsNewModalOpen(true)}
-              onApproveRevision={handleApproveRevision}
-              onRejectRevision={handleRejectRevision}
-              onUpdateSettings={handleUpdateSettings}
-              onExportJson={handleExportJson}
-              onImportJson={handleImportJson}
-              onResetDefaults={handleResetDefaults}
-            />
+            <Suspense
+              fallback={
+                <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-[#f8f9fa] text-[#54595d]">
+                  <Loader2 className="w-7 h-7 animate-spin text-[#3366cc]" />
+                  <span className="text-sm font-medium">
+                    {isEn ? 'Loading Editorial Dashboard…' : 'جارٍ تحميل لوحة التحكم والإشراف...'}
+                  </span>
+                </div>
+              }
+            >
+              <DashboardView
+                articles={articles}
+                articleMetrics={mergedArticleMetrics}
+                heritageQuotes={heritageQuotes}
+                portalTaxonomy={portalTaxonomy}
+                pendingRevisions={pendingRevisions}
+                reviewLog={reviewLog}
+                members={members}
+                activeMemberName={activeMemberName}
+                adminEmail={firebaseUser.email}
+                onSignOut={handleSignOut}
+                settings={settings}
+                onExitAdmin={navigateExitAdmin}
+                onChangeActiveMember={handleChangeActiveMember}
+                onAddMember={handleAddMember}
+                onToggleMemberStatus={handleToggleMemberStatus}
+                onRemoveMember={handleRemoveMember}
+                onOpenArticle={(id) => handleOpenArticle(id, 'read', true)}
+                onOpenPageControl={(id) => handleOpenArticle(id, 'control', true)}
+                onToggleArticleStub={handleToggleArticleStub}
+                onOpenNewArticle={() => openNewArticleModal()}
+                onApproveRevision={handleApproveRevision}
+                onRejectRevision={handleRejectRevision}
+                onUpdateSettings={handleUpdateSettings}
+                onSaveHeritageQuote={handleSaveHeritageQuote}
+                onPinHeritageQuote={handlePinHeritageQuote}
+                onToggleHeritageQuoteActive={handleToggleHeritageQuoteActive}
+                onDeleteHeritageQuote={handleDeleteHeritageQuote}
+                onLinkCategoryToPortal={handleLinkCategoryToPortal}
+                onUnlinkCategoryFromPortal={handleUnlinkCategoryFromPortal}
+                onExportJson={handleExportJson}
+                onImportJson={handleImportJson}
+                onResetDefaults={handleResetDefaults}
+                mediaGalleryItems={mediaGallery}
+                onSaveMediaItem={handleSaveMediaItem}
+                onDeleteMediaItem={handleDeleteMediaItem}
+                getAuthToken={async () => (await firebaseUser?.getIdToken()) ?? null}
+                onPublishGeneratedArticle={handleSubmitNewArticle}
+                onOpenDirectoryFromAdmin={handleOpenDirectory}
+                onOpenSearchFromAdmin={() => handleNavigateSearch('')}
+                onNavigateAboutFromAdmin={handleNavigateAbout}
+                onNavigateLegalFromAdmin={handleNavigateLegal}
+                onSelectPortalFromAdmin={(portal) => handleSelectPortal(portal)}
+              />
+            </Suspense>
           </div>
         )}
 
         <NewArticleModal
           isOpen={isNewModalOpen}
+          initialDraftTitle={draftArticleTitle}
+          initialPortal={draftArticlePortal}
           isAdminSession={true}
           isSignedIn={Boolean(firebaseUser?.emailVerified)}
           userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
@@ -1640,75 +2541,249 @@ export default function App() {
           members={members}
           activeMemberName={activeMemberName}
           settings={settings}
-          onClose={() => setIsNewModalOpen(false)}
+          onClose={closeNewArticleModal}
           onSubmitNewArticle={handleSubmitNewArticle}
         />
+        <OfflineIndicator />
       </>
     );
   }
 
   // ---------------- الواجهة العامة للموسوعة (ويكي فيلي) ----------------
+  const focusReadingActive =
+    isFocusedReading &&
+    publicPage === 'article' &&
+    articleTab === 'read' &&
+    hasExactSelectedArticle &&
+    Boolean(currentArticle);
+
   return (
     <div className="min-h-screen flex flex-col bg-white text-[#202122]">
-      <Header
-        articles={articles}
-        settings={settings}
-        isDarkMode={isDarkMode}
-        onToggleDarkMode={handleToggleDarkMode}
-        onNavigateHome={handleNavigateHome}
-        onSelectArticle={(id) => handleOpenArticle(id, 'read')}
-        onOpenNewArticle={() => setIsNewModalOpen(true)}
-        onToggleMobileSidebar={() => setIsMobileSidebarOpen((v) => !v)}
-      />
+      {!focusReadingActive && (
+        <Header
+          articles={articles}
+          settings={settings}
+          isDarkMode={isDarkMode}
+          onToggleDarkMode={handleToggleDarkMode}
+          onNavigateHome={handleNavigateHome}
+          onSelectArticle={(id) => handleOpenArticle(id, 'read')}
+          onOpenSearch={(q) => handleNavigateSearch(q ?? '')}
+          onOpenNewArticle={(opts) => openNewArticleModal(opts)}
+          onToggleMobileSidebar={() => setIsMobileSidebarOpen((v) => !v)}
+        />
+      )}
 
       <div className="max-w-[1440px] w-full mx-auto flex-1 flex relative">
-        <WikiSidebar
-          activePage={publicPage}
-          articles={articles}
-          currentArticle={currentArticle}
-          selectedPortal={selectedPortal}
-          selectedCategory={selectedCategory}
-          selectedSubcategory={selectedSubcategory}
-          isMobileOpen={isMobileSidebarOpen}
-          onCloseMobile={() => setIsMobileSidebarOpen(false)}
-          onNavigate={(page) => {
-            if (page === 'home') {
-              handleNavigateHome();
-            } else if (page === 'directory') {
-              handleOpenDirectory();
-            } else {
-              setPublicPage(page);
+        {!focusReadingActive && (
+          <WikiSidebar
+            activePage={publicPage}
+            articles={articles}
+            mediaGalleryCount={mediaGallery.length}
+            currentArticle={currentArticle}
+            selectedPortal={selectedPortal}
+            selectedCategory={selectedCategory}
+            selectedSubcategory={selectedSubcategory}
+            isMobileOpen={isMobileSidebarOpen}
+            onCloseMobile={() => setIsMobileSidebarOpen(false)}
+            onNavigate={(page) => {
+              if (page === 'home') {
+                handleNavigateHome();
+              } else if (page === 'directory') {
+                handleOpenDirectory();
+              } else if (page === 'about') {
+                handleNavigateAbout();
+              } else if (page === 'search') {
+                handleNavigateSearch('');
+              } else if (page === 'legal') {
+                handleNavigateLegal();
+              } else if (page === 'contributions') {
+                handleNavigateContributions();
+              } else if (page === 'sitemap') {
+                handleNavigateSitemap();
+              } else {
+                setPublicPage(page);
+              }
+            }}
+            onSelectPortal={(portal) => handleSelectPortal(portal)}
+            onSelectCategory={(cat) => handleSelectGlobalCategory(cat)}
+            onSelectSubcategory={(sub) =>
+              selectedCategory !== 'الكل'
+                ? handleSelectDirectorySubcategory(sub)
+                : handleSelectGlobalSubcategory(sub)
             }
-          }}
-          onSelectPortal={(portal) => handleSelectPortal(portal)}
-          onSelectCategory={(cat) => handleSelectGlobalCategory(cat)}
-          onSelectSubcategory={(sub) =>
-            selectedCategory !== 'الكل'
-              ? handleSelectDirectorySubcategory(sub)
-              : handleSelectGlobalSubcategory(sub)
-          }
-          onSelectArticle={(id) => handleOpenArticle(id, 'read')}
-        />
+            onSelectArticle={(id) => handleOpenArticle(id, 'read')}
+          />
+        )}
 
-        <main className="flex-1 min-w-0 px-4 sm:px-8 py-6 bg-white">
+        <main
+          className={`flex-1 min-w-0 px-4 sm:px-6 lg:px-8 bg-white ${
+            focusReadingActive ? 'pt-0 pb-12' : 'py-5 sm:py-6'
+          }`}
+        >
           {renderNotice()}
 
           {publicPage === 'home' && (
             <HomePageView
               articles={articles}
+              mediaGalleryCount={mediaGallery.length}
+              heritageQuotes={heritageQuotes}
               settings={settings}
+              isAdminSession={isAdmin}
+              activeMemberName={activeMemberName}
+              onSaveHeritageQuote={isAdmin ? handleSaveHeritageQuote : undefined}
               onOpenArticle={(id) => handleOpenArticle(id, 'read')}
               onSelectPortal={(portal) => handleSelectPortal(portal)}
+              onSelectPortalSubcategory={(portal, sub) => {
+                setIsAdminRoute(false);
+                setAdminInspectingArticle(false);
+                setSelectedPortal(portal);
+                setSelectedCategory('الكل');
+                setSelectedSubcategory(sub);
+                setPublicPage('directory');
+                pushRoutePath(getSubcategoryPath(sub, portal, 'الكل'));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
               onSelectCategory={(cat) => handleSelectGlobalCategory(cat)}
               onSelectSubcategory={(sub) => handleSelectGlobalSubcategory(sub)}
               onOpenDirectory={handleOpenDirectory}
-              onOpenNewArticle={() => setIsNewModalOpen(true)}
+              onOpenAbout={handleNavigateAbout}
+              onOpenSearch={(q) => handleNavigateSearch(q ?? '')}
+              onOpenNewArticle={(opts) => openNewArticleModal(opts)}
+            />
+          )}
+
+          {publicPage === 'about' && (
+            <AboutEncyclopediaView
+              articles={articles}
+              mediaGalleryCount={mediaGallery.length}
+              settings={settings}
+              onNavigateHome={handleNavigateHome}
+              onOpenDirectory={handleOpenDirectory}
+              onSelectPortal={(portal) => handleSelectPortal(portal)}
+              onOpenNewArticle={() => openNewArticleModal()}
+            />
+          )}
+
+          {publicPage === 'search' && (
+            <AdvancedSearchView
+              articles={articles}
+              initialQuery={searchQuery}
+              onQueryChange={(q) => {
+                setSearchQuery(q);
+                pushRoutePath(getSearchPath(q), true);
+              }}
+              onSelectArticle={(id) => handleOpenArticle(id, 'read')}
+              onOpenPortal={(portal) => handleSelectPortal(portal)}
+              onProposeNewArticle={(title) => openNewArticleModal({ initialTitle: title })}
+            />
+          )}
+
+          {publicPage === 'legal' && (
+            <LegalPoliciesView
+              onGoHome={handleNavigateHome}
+              onGoAbout={handleNavigateAbout}
+            />
+          )}
+
+          {publicPage === 'contributions' && (
+            <ContributorProfileView
+              currentUser={firebaseUser}
+              activeMemberName={activeMemberName}
+              isModerator={isAdmin}
+              articles={articles}
+              pendingRevisions={pendingRevisions}
+              reviewLog={reviewLog}
+              onSignIn={handleSignInWithGoogle}
+              onSelectArticle={(id) => handleOpenArticle(id, 'read')}
+              onProposeNewArticle={() => openNewArticleModal()}
+              onGoHome={handleNavigateHome}
+            />
+          )}
+
+          {publicPage === 'sitemap' && (
+            isAdmin ? (
+              <SitemapView
+                articles={articles}
+                onNavigateHome={handleNavigateHome}
+                onOpenDirectory={handleOpenDirectory}
+                onOpenSearch={() => handleNavigateSearch('')}
+                onNavigateAbout={handleNavigateAbout}
+                onNavigateLegal={handleNavigateLegal}
+                onSelectPortal={(portal) => handleSelectPortal(portal)}
+                onSelectArticle={(id) => handleOpenArticle(id, 'read')}
+              />
+            ) : (
+              <div className="max-w-lg mx-auto my-12 bg-white border border-[#a2a9b1] rounded p-6 sm:p-8 text-center space-y-4">
+                <div className="w-12 h-12 mx-auto rounded-full bg-[#eaf3ff] text-[#1a365d] flex items-center justify-center">
+                  <ShieldCheck className="w-6 h-6" aria-hidden="true" />
+                </div>
+                <div className="space-y-1.5">
+                  <h1 className="wiki-title text-2xl font-bold text-[#202122]">
+                    {isEn ? 'Protected Admin Page' : 'صفحة إدارية محمية'}
+                  </h1>
+                  <p className="text-xs sm:text-sm text-[#54595d] leading-relaxed">
+                    {isEn
+                      ? 'The interactive Sitemap management page is restricted to verified Wiki Feyli administrators.'
+                      : 'صفحة إدارة خريطة الموقع وفهرس الأرشفة محمية ومحصورة بمشرفي موسوعة ويكي فيلي المعتمدين فقط.'}
+                  </p>
+                </div>
+
+                {!firebaseUser ? (
+                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      disabled={isSigningIn}
+                      onClick={handleSignInWithGoogle}
+                      className="px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] disabled:opacity-60 text-white text-xs font-bold rounded-xs inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <LogIn className="w-4 h-4" aria-hidden="true" />
+                      <span>
+                        {isEn ? 'Sign in as Administrator' : 'تسجيل الدخول بحساب المشرف'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleNavigateHome}
+                      className="px-4 py-2 bg-[#f8f9fa] hover:bg-[#eaecf0] text-[#202122] border border-[#a2a9b1] text-xs font-semibold rounded-xs cursor-pointer"
+                    >
+                      {isEn ? 'Return to Home' : 'العودة إلى الرئيسية'}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-3 pt-1">
+                    <p className="text-xs text-[#b32424] bg-red-50 border border-red-200 rounded-xs px-3 py-2">
+                      {isEn
+                        ? `The signed-in account (${firebaseUser.email}) does not have administrator privileges.`
+                        : `الحساب الحالي (${firebaseUser.email}) لا يملك صلاحية الإشراف للوصول إلى هذه الصفحة.`}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleNavigateHome}
+                      className="px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs font-bold rounded-xs cursor-pointer"
+                    >
+                      {isEn ? 'Return to Home' : 'العودة إلى الصفحة الرئيسية'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            )
+          )}
+
+          {publicPage === 'not-found' && (
+            <NotFoundView
+              requestedPath={notFoundPath || window.location.pathname}
+              onGoHome={handleNavigateHome}
+              onOpenSearch={(q) => handleNavigateSearch(q ?? '')}
+              onOpenPortal={(portal) => handleSelectPortal(portal)}
             />
           )}
 
           {publicPage === 'directory' && (
             <DirectoryView
               articles={articles}
+              mediaGalleryItems={mediaGallery}
+              activeMemberName={activeMemberName}
+              focusedMapArticleId={focusedMapArticleId}
               pendingRevisions={pendingRevisions}
               selectedPortal={selectedPortal}
               onSelectPortal={handleSelectPortal}
@@ -1720,95 +2795,165 @@ export default function App() {
               onNavigateHome={handleNavigateHome}
               onOpenArticle={(id) => handleOpenArticle(id, 'read')}
               onOpenPageControl={(id) => handleOpenArticle(id, 'control')}
-              onOpenNewArticle={() => setIsNewModalOpen(true)}
+              onOpenNewArticle={(opts) => openNewArticleModal(opts)}
+              onSaveMediaItem={isAdmin ? handleSaveMediaItem : undefined}
+              onDeleteMediaItem={isAdmin ? handleDeleteMediaItem : undefined}
             />
           )}
 
-          {publicPage === 'article' && currentArticle && (
+          {publicPage === 'article' && !hasExactSelectedArticle && (
+            <NotFoundView
+              requestedPath={window.location.pathname}
+              onGoHome={handleNavigateHome}
+              onOpenSearch={(q) => handleNavigateSearch(q ?? '')}
+              onOpenPortal={(portal) => handleSelectPortal(portal)}
+            />
+          )}
+
+          {publicPage === 'article' && hasExactSelectedArticle && currentArticle && (
             <ArticleView
               key={`${currentArticle.id}-${currentArticle.updatedAt}-${currentArticle.imageUrl ?? ''}`}
               article={currentArticle}
+              articleMetric={null}
               pendingForArticle={pendingForCurrentArticle}
               members={members}
               activeMemberName={activeMemberName}
               activeTab={articleTab}
               isAdminSession={isAdmin}
-              showPageControlTab={false}
+              showPageControlTab={isAdmin}
+              showViewsChart={false}
+              isFocusedReading={focusReadingActive}
+              onToggleFocusedReading={(next) => {
+                setIsFocusedReading(next);
+                if (next) setIsMobileSidebarOpen(false);
+              }}
               isSignedIn={Boolean(firebaseUser?.emailVerified)}
               userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
               onSignIn={handleSignInWithGoogle}
               settings={settings}
               canDeleteArticle={isAdmin && articles.length > 1}
               existingTitles={existingTitles}
+              autoLinkIndex={wikiAutoLinkIndex}
               onWikiLinkClick={(title) => handleWikiLinkClick(title, false)}
               resolveWikiLinkHref={resolveWikiLinkHref}
+              resolveWikiLinkPreview={resolveWikiLinkPreview}
               onNavigateHome={handleNavigateHome}
               onTabChange={handleArticleTabChange}
               onSelectPortal={(portal) => handleSelectPortal(portal)}
               onSelectCategory={handleSelectGlobalCategory}
               onSelectSubcategory={handleSelectGlobalSubcategory}
+              onOpenPlaceOnMap={handleOpenPlaceOnMap}
               onSubmitEditProposal={handleSubmitEditProposal}
               onApproveRevision={handleApproveRevision}
               onRejectRevision={handleRejectRevision}
+              onRollbackRevision={isAdmin ? handleRollbackRevision : undefined}
               onAddTalkMessage={handleAddTalkMessage}
               onUpdatePageControls={handleUpdatePageControls}
-              onQuickToggleTag={isAdmin ? handleQuickToggleArticleTag : undefined}
+              onQuickToggleTag={undefined}
               onDeleteArticle={handleDeleteArticle}
             />
           )}
         </main>
       </div>
 
-      <footer className="bg-[#f8f9fa] border-t border-[#eaecf0] mt-12 py-6 px-4 text-xs text-[#54595d]">
+      {!focusReadingActive && (
+      <footer className="bg-[#f8f9fa] border-t border-[#eaecf0] mt-10 pt-6 pb-20 lg:pb-6 px-4 sm:px-6 text-xs text-[#54595d]">
         <div className="max-w-[1440px] mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
-          <div>
-            <p className="font-semibold text-[#202122]">
-              {settings.siteName} — {settings.siteSubtitle}
-            </p>
-            <p className="mt-1">
-              موسوعة مجانية شاملة لتوثيق تاريخ وثقافة وأعلام وعشائر ومدن الأكراد الفيليين تحت إشراف الأعضاء المعتمدين.
-            </p>
+          <div className="text-center sm:text-start">
+            <span className="font-bold text-[#202122]">{brand.name}</span>
+            <span aria-hidden="true" className="mx-2 text-[#c8ccd1]">·</span>
+            <span>
+              {isEn
+                ? 'Content available under CC BY-SA 4.0'
+                : 'المحتوى متاح بموجب رخصة المشاع الإبداعي CC BY-SA 4.0'}
+            </span>
           </div>
-          <div className="flex items-center gap-4 text-[#3366cc]">
+
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-2 text-[#3366cc]">
             <a
-              href={getHomePath()}
+              href={getAboutPath()}
               onClick={(e) => {
                 if (shouldHandleClientNavigation(e)) {
                   e.preventDefault();
-                  handleNavigateHome();
+                  handleNavigateAbout();
                 }
               }}
-              className="hover:underline"
+              className="hover:underline whitespace-nowrap"
             >
-              الرئيسية
+              {isEn ? 'About & Charter' : 'عن ويكي فيلي'}
             </a>
-            <span>•</span>
+            <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
             <a
-              href={getDirectoryPath()}
+              href={getLegalPath()}
               onClick={(e) => {
                 if (shouldHandleClientNavigation(e)) {
                   e.preventDefault();
-                  handleOpenDirectory();
+                  handleNavigateLegal();
                 }
               }}
-              className="hover:underline"
+              className="hover:underline whitespace-nowrap"
             >
-              البوابات والفهرس
+              {isEn ? 'Privacy & License' : 'الخصوصية والرخصة'}
             </a>
-            <span>•</span>
+            <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
+            <a
+              href={getContributionsPath()}
+              onClick={(e) => {
+                if (shouldHandleClientNavigation(e)) {
+                  e.preventDefault();
+                  handleNavigateContributions();
+                }
+              }}
+              className="hover:underline whitespace-nowrap"
+            >
+              {isEn ? 'My Contributions' : 'مساهماتي'}
+            </a>
+            <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
             <button
               type="button"
-              onClick={() => setIsNewModalOpen(true)}
-              className="hover:underline cursor-pointer"
+              onClick={() => openNewArticleModal()}
+              className="hover:underline cursor-pointer whitespace-nowrap"
             >
-              أضف مقالة جديدة
+              {isEn ? 'Contribute' : 'أضف مقالة'}
+            </button>
+            <PWAInstallButton variant="footer" />
+            <button
+              type="button"
+              onClick={toggleLang}
+              className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#c8ccd1] bg-white hover:bg-[#eaf3ff] text-[#202122] rounded-xs font-semibold cursor-pointer whitespace-nowrap"
+            >
+              <Globe className="w-3 h-3 text-[#3366cc]" aria-hidden="true" />
+              <span>{isEn ? 'العربية' : 'English'}</span>
             </button>
           </div>
         </div>
       </footer>
+      )}
+
+      {!focusReadingActive && (
+        <MobileBottomNav
+          activePage={publicPage}
+          isDrawerOpen={isMobileSidebarOpen}
+          onNavigateHome={() => {
+            setIsMobileSidebarOpen(false);
+            handleNavigateHome();
+          }}
+          onOpenDirectory={() => {
+            setIsMobileSidebarOpen(false);
+            handleOpenDirectory();
+          }}
+          onOpenSearch={() => {
+            setIsMobileSidebarOpen(false);
+            handleNavigateSearch('');
+          }}
+          onToggleDrawer={() => setIsMobileSidebarOpen((v) => !v)}
+        />
+      )}
 
       <NewArticleModal
         isOpen={isNewModalOpen}
+        initialDraftTitle={draftArticleTitle}
+        initialPortal={draftArticlePortal}
         isAdminSession={isAdmin}
         isSignedIn={Boolean(firebaseUser?.emailVerified)}
         userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
@@ -1817,9 +2962,11 @@ export default function App() {
         members={members}
         activeMemberName={activeMemberName}
         settings={settings}
-        onClose={() => setIsNewModalOpen(false)}
+        onClose={closeNewArticleModal}
         onSubmitNewArticle={handleSubmitNewArticle}
       />
+
+      <OfflineIndicator />
     </div>
   );
 }

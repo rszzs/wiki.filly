@@ -2,41 +2,63 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   BadgeCheck,
+  BookMarked,
   BookOpen,
   Check,
   CheckCircle2,
   ChevronLeft,
+  ChevronRight,
+  Clock,
+  Compass,
+  Copy,
   Edit3,
+  ExternalLink,
   FileWarning,
+  Flag,
   GitPullRequest,
   History,
   Image as ImageIcon,
   Info,
+  Languages,
+  Layers,
   Link2,
   List,
   Loader2,
   MapPin,
+  Maximize2,
   MessageSquare,
+  Minimize2,
   Plus,
+  Printer,
+  Quote,
+  Search,
   Send,
   Settings,
+  Share2,
   Shield,
   ShieldCheck,
+  Sparkles,
   Sprout,
   Star,
   Tags,
   Trash2,
+  Type,
   User,
+  X,
   XCircle
 } from 'lucide-react';
 import {
   ARTICLE_TYPE_OPTIONS,
   Article,
+  ArticleMetricRecord,
   ArticleReference,
   ArticleSection,
   ArticleSnapshot,
   ArticleType,
+  InfoboxRow,
   MemberAccount,
+  PLACE_HISTORICAL_ADMIN_DIVISIONS,
+  PLACE_HISTORICAL_ERAS,
   PORTAL_SUBCATEGORY_SUGGESTIONS,
   PendingRevision,
   ProtectionLevel,
@@ -50,7 +72,17 @@ import {
   getPlaceLocationSummary,
   inferArticleType
 } from '../types/encyclopedia';
-import { buildDiffComparison } from '../utils/diff';
+import {
+  buildDiffComparison,
+  computeSnapshotByteSize,
+  formatByteDelta
+} from '../utils/diff';
+import {
+  isPlacePortalArticle,
+  parseGeoCoordinates,
+  resolvePlaceGeoProfile,
+  suggestPlaceGeoDefaults
+} from '../utils/placeGeoClassifier';
 import {
   getAbsoluteUrl,
   getArticlePath,
@@ -62,8 +94,24 @@ import {
 } from '../utils/routes';
 import { sanitizeImageUrl, validateImageUrl } from '../utils/storage';
 import { buildArticleToc, scrollToTocAnchor } from '../utils/toc';
+import { WikiAutoLinkIndex, collectRedLinksInArticle } from '../utils/wikiAutoLinker';
+import { useLanguage } from '../i18n/LanguageContext';
+import { getLocalizedArticle } from '../i18n/articleTranslations';
+import {
+  getSiteBrand,
+  translateAdminDivision,
+  translateCategory,
+  translateHistoricalEra,
+  translateInfoboxLabel,
+  translatePortalLabel,
+  translateProtectionLevel,
+  translateSubcategory
+} from '../i18n/translations';
+import { ArticleViewsChart } from './ArticleViewsChart';
 import { CitationText } from './CitationText';
 import { ImageLoadStatus, PortraitMedallion, SmartExternalImage } from './PortraitMedallion';
+import { SitePlacesMap } from './SitePlacesMap';
+import { WikiLinkPreview } from './WikiLinkTooltip';
 
 function renderReferenceText(text: string): React.ReactNode {
   const urlRegex = /(https?:\/\/[^\s<>"']+)/g;
@@ -98,29 +146,36 @@ function renderReferenceText(text: string): React.ReactNode {
   });
 }
 
-export type ArticleTab = 'read' | 'edit' | 'history' | 'talk' | 'control';
+export type ArticleTab = 'read' | 'sources' | 'edit' | 'history' | 'talk' | 'control';
 
 interface ArticleViewProps {
   article: Article;
+  articleMetric?: ArticleMetricRecord | null;
   pendingForArticle: PendingRevision[];
   members: MemberAccount[];
   activeMemberName: string;
   activeTab: ArticleTab;
   isAdminSession: boolean;
   showPageControlTab?: boolean;
+  showViewsChart?: boolean;
+  isFocusedReading?: boolean;
+  onToggleFocusedReading?: (next: boolean) => void;
   isSignedIn?: boolean;
   userDisplayName?: string | null;
   onSignIn?: () => void;
   settings: SystemSettings;
   canDeleteArticle: boolean;
   existingTitles?: string[];
+  autoLinkIndex?: WikiAutoLinkIndex;
   onWikiLinkClick?: (targetTitle: string) => void;
   resolveWikiLinkHref?: (targetTitle: string) => string | null;
+  resolveWikiLinkPreview?: (targetTitle: string) => WikiLinkPreview | null;
   onNavigateHome?: () => void;
   onTabChange: (tab: ArticleTab) => void;
   onSelectPortal: (portal: WikiPortal) => void;
   onSelectCategory: (category: string) => void;
   onSelectSubcategory?: (subcategory: string) => void;
+  onOpenPlaceOnMap?: (articleId: string) => void;
   onSubmitEditProposal: (payload: {
     articleId: string;
     proposedData: ArticleSnapshot;
@@ -130,6 +185,11 @@ interface ArticleViewProps {
   }) => void;
   onApproveRevision: (revisionId: string) => void;
   onRejectRevision: (revisionId: string, reason: string) => void;
+  onRollbackRevision?: (
+    articleId: string,
+    snapshot: ArticleSnapshot,
+    revisionLabel: string
+  ) => void;
   onAddTalkMessage: (payload: {
     articleId: string;
     author: string;
@@ -146,6 +206,11 @@ interface ArticleViewProps {
     categories: string[];
     subcategories?: string[];
     isStub?: boolean;
+    historicalEra?: string;
+    historicalAdminDivision?: string;
+    coordinates?: string;
+    geographicLocation?: string;
+    administrativeRegion?: string;
   }) => void;
   onQuickToggleTag?: (
     articleId: string,
@@ -176,6 +241,9 @@ const PLACE_STANDARD_INFOBOX_LABELS = new Set([
   'الموقع الجغرافي',
   'الموقع الإداري',
   'المحافظة / الإقليم',
+  'التقسيم الإداري التاريخي',
+  'الحقبة الزمنية',
+  'الحقبة الزمنية التاريخية',
   'الإحداثيات الجغرافية',
   'التقدير السكاني',
   'العمق التاريخي',
@@ -187,44 +255,206 @@ const PLACE_STANDARD_INFOBOX_LABELS = new Set([
 
 export function ArticleView({
   article,
+  articleMetric,
   pendingForArticle,
   members,
   activeMemberName,
   activeTab,
   isAdminSession,
   showPageControlTab = false,
+  showViewsChart = false,
+  isFocusedReading,
+  onToggleFocusedReading,
   isSignedIn = true,
   userDisplayName,
   onSignIn,
   settings,
   canDeleteArticle,
   existingTitles = [],
+  autoLinkIndex,
   onWikiLinkClick,
   resolveWikiLinkHref,
+  resolveWikiLinkPreview,
   onNavigateHome,
   onTabChange,
   onSelectPortal,
   onSelectCategory,
   onSelectSubcategory,
+  onOpenPlaceOnMap,
   onSubmitEditProposal,
   onApproveRevision,
   onRejectRevision,
+  onRollbackRevision,
   onAddTalkMessage,
   onUpdatePageControls,
   onQuickToggleTag,
   onDeleteArticle
 }: ArticleViewProps) {
+  const { lang, isEn, isRtl } = useLanguage();
+  const BreadcrumbChevron = isRtl ? ChevronLeft : ChevronRight;
+  const brand = getSiteBrand(lang, settings.siteName, settings.siteSubtitle);
+
   const [highlightedRef, setHighlightedRef] = useState<number | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [isTocCollapsed, setIsTocCollapsed] = useState(false);
+  const [copiedCitation, setCopiedCitation] = useState(false);
+  const [readerFontSize, setReaderFontSize] = useState<'sm' | 'md' | 'lg'>('md');
+  const [internalFocusedReading, setInternalFocusedReading] = useState(false);
+  const [readingProgress, setReadingProgress] = useState(0);
+  const [showArabicOriginal, setShowArabicOriginal] = useState(false);
+  const [isTocCollapsed, setIsTocCollapsed] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1280 : false
+  );
   const [activeTocId, setActiveTocId] = useState<string>('sec-intro');
   const [copiedAnchorId, setCopiedAnchorId] = useState<string | null>(null);
   const [savingQuickTag, setSavingQuickTag] = useState<QuickEditorialTagKey | null>(null);
+  const [showAllRedLinks, setShowAllRedLinks] = useState(false);
+  const [isShareMenuOpen, setIsShareMenuOpen] = useState(false);
+  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
+  const [reportCategory, setReportCategory] = useState<string>('factual');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportReporterName, setReportReporterName] = useState('');
+  const [reportSentSuccess, setReportSentSuccess] = useState(false);
+
+  const isReadView =
+    activeTab === 'read' ||
+    (activeTab === 'control' && !(showPageControlTab && isAdminSession));
+  const focusedReading =
+    isReadView &&
+    (isFocusedReading !== undefined ? isFocusedReading : internalFocusedReading);
+
+  const setFocusedReading = (next: boolean) => {
+    setIsShareMenuOpen(false);
+    if (onToggleFocusedReading) {
+      onToggleFocusedReading(next);
+    } else {
+      setInternalFocusedReading(next);
+    }
+  };
+
+  useEffect(() => {
+    if (!focusedReading) {
+      setReadingProgress(0);
+      return;
+    }
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !isReportModalOpen) {
+        setFocusedReading(false);
+      }
+    };
+
+    const handleScroll = () => {
+      const doc = document.documentElement;
+      const scrollTop = window.scrollY || doc.scrollTop || 0;
+      const scrollableHeight = Math.max(1, doc.scrollHeight - window.innerHeight);
+      const pct = Math.min(100, Math.max(0, Math.round((scrollTop / scrollableHeight) * 100)));
+      setReadingProgress(pct);
+    };
+
+    handleScroll();
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScroll);
+    };
+  }, [focusedReading, isReportModalOpen]);
+
+  const handlePrintArticle = () => {
+    setIsShareMenuOpen(false);
+    window.print();
+  };
+
+  const handleSubmitErrorReport = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanedDetails = reportDetails.trim();
+    if (!cleanedDetails) return;
+    const categoryLabels: Record<string, string> = isEn
+      ? {
+          factual: 'Factual / Historical Correction',
+          source: 'Missing or Broken Reference',
+          translation: 'Translation / Spelling Issue',
+          other: 'Other Editorial Note'
+        }
+      : {
+          factual: 'تصويب معلومة تاريخية أو واقعية',
+          source: 'نقص أو خطأ في المراجع والمصادر',
+          translation: 'ملاحظة لغوية أو ترجمة',
+          other: 'ملاحظة تحريرية أخرى'
+        };
+    const topicLabel = isEn
+      ? `Error Report: ${categoryLabels[reportCategory] || 'Editorial Note'}`
+      : `بلاغ خطأ توثيقي: ${categoryLabels[reportCategory] || 'ملاحظة تحريرية'}`;
+    const reporter =
+      reportReporterName.trim() ||
+      userDisplayName?.trim() ||
+      (isEn ? 'Reader Report' : 'بلاغ قارئ');
+
+    onAddTalkMessage({
+      articleId: article.id,
+      author: reporter,
+      topic: topicLabel,
+      text: cleanedDetails
+    });
+    setReportDetails('');
+    setReportSentSuccess(true);
+    window.setTimeout(() => {
+      setReportSentSuccess(false);
+      setIsReportModalOpen(false);
+    }, 1500);
+  };
+
+  useEffect(() => {
+    setShowArabicOriginal(false);
+  }, [article.id, lang]);
+
+  const localized = useMemo(() => getLocalizedArticle(article, lang), [article, lang]);
+  const useEnglishBody = isEn && !showArabicOriginal && localized.hasEnglishBody;
+  const displayTitle = isEn && !showArabicOriginal ? localized.name : article.name;
+  const displaySubtitle = isEn && !showArabicOriginal ? localized.subtitle : article.subtitle;
+  const displayField = isEn && !showArabicOriginal ? localized.field : article.field;
+  const displaySummary = isEn && !showArabicOriginal ? localized.summary : article.summary;
+  const displaySections = useEnglishBody ? localized.sections : article.sections;
+  const sectionsAreArabicInEnMode = isEn && !useEnglishBody;
+
+  const readingMetrics = useMemo(() => {
+    const combined = [
+      displaySummary,
+      ...displaySections.map((s) => `${s.title} ${s.content}`)
+    ].join(' ');
+    const words = combined
+      .replace(/\[\[|\]\]|\[\d+\]/g, ' ')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+    const minutes = Math.max(1, Math.ceil(words / 185));
+    return { words, minutes };
+  }, [displaySummary, displaySections]);
 
   const articleType = inferArticleType(article);
+  const placeGeoProfile = useMemo(
+    () => (isPlacePortalArticle(article) ? resolvePlaceGeoProfile(article) : null),
+    [article]
+  );
   const portalHref = getPortalPath(article.portal);
   const articlePermalink = getAbsoluteUrl(getArticlePath(article.id, 'read'));
-  const toc = useMemo(() => buildArticleToc(article), [article]);
+  const tocArticle = useMemo(
+    () => ({
+      ...article,
+      name: displayTitle,
+      summary: displaySummary,
+      sections: displaySections
+    }),
+    [article, displayTitle, displaySummary, displaySections]
+  );
+  const toc = useMemo(() => buildArticleToc(tocArticle), [tocArticle]);
+  const articleRedLinks = useMemo(
+    () =>
+      autoLinkIndex
+        ? collectRedLinksInArticle(article, autoLinkIndex, new Set(existingTitles))
+        : [],
+    [article, autoLinkIndex, existingTitles]
+  );
   const effectiveSubcategories = useMemo(() => getEffectiveSubcategories(article), [article]);
   const stubStatus = useMemo(() => evaluateArticleStubStatus(article), [article]);
 
@@ -239,6 +469,12 @@ export function ArticleView({
     const timer = window.setTimeout(() => setCopiedLink(false), 2200);
     return () => window.clearTimeout(timer);
   }, [copiedLink]);
+
+  useEffect(() => {
+    if (!copiedCitation) return;
+    const timer = window.setTimeout(() => setCopiedCitation(false), 2400);
+    return () => window.clearTimeout(timer);
+  }, [copiedCitation]);
 
   useEffect(() => {
     if (!copiedAnchorId) return;
@@ -266,32 +502,108 @@ export function ArticleView({
     return () => window.clearTimeout(timer);
   }, [article.id, activeTab]);
 
-  // تتبّع القسم الظاهر حالياً أثناء التمرير لتحديث حالة فهرس المحتويات
+  // تتبّع القسم الظاهر حالياً أثناء التمرير لتحديث حالة فهرس المحتويات العائم بدقة
   useEffect(() => {
-    if (activeTab !== 'read' || typeof IntersectionObserver === 'undefined') return;
-    const elements = toc.allAnchorIds
-      .map((id) => document.getElementById(id))
-      .filter((el): el is HTMLElement => el !== null);
+    if (activeTab !== 'read') return;
+    const anchorIds = toc.allAnchorIds;
+    const getElements = () =>
+      anchorIds
+        .map((id) => document.getElementById(id))
+        .filter((el): el is HTMLElement => el !== null);
+
+    const elements = getElements();
     if (elements.length === 0) return;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible[0]?.target?.id) {
-          setActiveTocId(visible[0].target.id);
-        }
-      },
-      {
-        rootMargin: '-84px 0px -65% 0px',
-        threshold: 0
-      }
-    );
+    const resolveActiveByScroll = () => {
+      const currentEls = getElements();
+      if (currentEls.length === 0) return;
 
-    elements.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+      const nearBottom =
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 48;
+      if (nearBottom) {
+        setActiveTocId(currentEls[currentEls.length - 1].id);
+        return;
+      }
+
+      const offsetThreshold = 132;
+      let currentId = currentEls[0].id;
+      for (const el of currentEls) {
+        if (el.getBoundingClientRect().top <= offsetThreshold) {
+          currentId = el.id;
+        } else {
+          break;
+        }
+      }
+      setActiveTocId(currentId);
+    };
+
+    let rafId = 0;
+    const handleScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        resolveActiveByScroll();
+      });
+    };
+
+    let observer: IntersectionObserver | null = null;
+    if (typeof IntersectionObserver !== 'undefined') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const visible = entries
+            .filter((entry) => entry.isIntersecting)
+            .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+          if (visible[0]?.target?.id) {
+            setActiveTocId(visible[0].target.id);
+          } else {
+            resolveActiveByScroll();
+          }
+        },
+        {
+          rootMargin: '-92px 0px -65% 0px',
+          threshold: 0
+        }
+      );
+      elements.forEach((el) => observer?.observe(el));
+    }
+
+    resolveActiveByScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('scroll', handleScroll);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, [activeTab, toc.allAnchorIds]);
+
+  const activeTocEntryMeta = useMemo(() => {
+    const introLabel = isEn ? 'Introduction' : 'المقدمة';
+    const refsLabel = isEn ? 'References & Sources' : toc.referencesItem.title;
+    const entries: Array<{ id: string; title: string }> = [
+      { id: 'sec-intro', title: introLabel }
+    ];
+    for (const item of toc.items) {
+      entries.push({ id: item.id, title: item.title });
+      for (const sub of item.children) {
+        entries.push({ id: sub.id, title: sub.title });
+      }
+    }
+    entries.push({ id: toc.referencesItem.id, title: refsLabel });
+    const activeIndex = Math.max(
+      0,
+      entries.findIndex((entry) => entry.id === activeTocId)
+    );
+    const activeTitle = entries[activeIndex]?.title ?? introLabel;
+    const progressRatio =
+      entries.length > 1 ? (activeIndex + 1) / entries.length : 1;
+    return {
+      activeTitle,
+      activeIndex,
+      total: entries.length,
+      progressRatio
+    };
+  }, [toc, activeTocId, isEn]);
 
   const handleJumpToSection = (anchorId: string, copyLink = false) => {
     setActiveTocId(anchorId);
@@ -313,6 +625,20 @@ export function ArticleView({
       }
     } catch {
       setCopiedLink(false);
+    }
+  };
+
+  const handleCopyCitation = async () => {
+    const citationText = isEn
+      ? `"${localized.name}." ${brand.name} (${brand.subtitle}). Last updated ${article.updatedAt}. ${articlePermalink}`
+      : `«${article.name}». في ${brand.name} (${brand.subtitle}). آخر تحديث: ${article.updatedAt}. الرابط الدائم: ${articlePermalink}`;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(citationText);
+        setCopiedCitation(true);
+      }
+    } catch {
+      setCopiedCitation(false);
     }
   };
 
@@ -351,11 +677,104 @@ export function ArticleView({
       ? (article.birthDeath ?? '').trim()
       : '';
 
+  const readerFontClass =
+    readerFontSize === 'sm'
+      ? 'text-[14px]'
+      : readerFontSize === 'lg'
+        ? 'text-[17.5px]'
+        : 'text-[15.5px]';
+
   return (
-    <div className="space-y-3">
+    <div className={focusedReading ? 'space-y-4' : 'space-y-3'}>
+      {/* شريط التحكم العائم والمدمج في وضع القراءة المركزة */}
+      {focusedReading && (
+        <div
+          role="region"
+          aria-label={isEn ? 'Focused reading controls' : 'شريط التحكم في القراءة المركزة'}
+          className="sticky top-0 z-30 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-xs border-b border-[#eaecf0] dark:border-slate-700/80 wiki-no-print"
+        >
+          <div className="max-w-[74ch] mx-auto min-h-[48px] py-1.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setFocusedReading(false)}
+                aria-pressed={true}
+                className="min-h-[36px] px-3 py-1.5 rounded-xs border border-[#3366cc] bg-[#eaf3ff] hover:bg-[#dcebff] dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-sky-500/60 text-[#1d4ed8] dark:text-sky-300 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+                title={isEn ? 'Exit Focus Mode (Esc)' : 'إنهاء وضع القراءة المركزة (Esc)'}
+              >
+                <Minimize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{isEn ? 'Exit Focus' : 'إنهاء التركيز'}</span>
+              </button>
+              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[#54595d] dark:text-slate-400 font-mono-tabular truncate">
+                <Clock className="w-3.5 h-3.5 text-[#3366cc] shrink-0" aria-hidden="true" />
+                <span className="truncate">
+                  {isEn
+                    ? `~${readingMetrics.minutes} min · ${readingProgress}%`
+                    : `~${readingMetrics.minutes} د قراءة · ${readingProgress}%`}
+                </span>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {isEn && localized.hasEnglishBody && (
+                <button
+                  type="button"
+                  onClick={() => setShowArabicOriginal((prev) => !prev)}
+                  className="min-h-[36px] px-2.5 py-1 bg-white dark:bg-slate-800 hover:bg-[#eaf3ff] dark:hover:bg-slate-700 text-[#202122] dark:text-slate-100 border border-[#c8ccd1] dark:border-slate-600 rounded-xs text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                >
+                  <Languages className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
+                  <span className="hidden sm:inline">
+                    {showArabicOriginal ? 'English' : 'العربية'}
+                  </span>
+                </button>
+              )}
+
+              <div
+                className="inline-flex items-center border border-[#c8ccd1] dark:border-slate-600 rounded-xs bg-white dark:bg-slate-800 overflow-hidden"
+                role="group"
+                aria-label={isEn ? 'Reading text size' : 'حجم خط القراءة'}
+              >
+                {(
+                  [
+                    { id: 'sm', label: 'A-' },
+                    { id: 'md', label: 'A' },
+                    { id: 'lg', label: 'A+' }
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={readerFontSize === opt.id}
+                    onClick={() => setReaderFontSize(opt.id)}
+                    className={`min-h-[34px] min-w-[32px] px-2 py-1 text-xs font-bold cursor-pointer transition ${
+                      readerFontSize === opt.id
+                        ? 'bg-[#3366cc] text-white'
+                        : 'text-[#202122] dark:text-slate-200 hover:bg-[#f8f9fa] dark:hover:bg-slate-700'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div
+            aria-hidden="true"
+            className="h-[2px] -mx-4 sm:-mx-6 lg:-mx-8 bg-[#eaecf0] dark:bg-slate-800 overflow-hidden"
+          >
+            <div
+              className="h-full bg-[#3366cc] transition-[width] duration-150 ease-out"
+              style={{ width: `${readingProgress}%` }}
+            />
+          </div>
+        </div>
+      )}
+
       {/* مسار التنقل الهيكلي (SEO Breadcrumb) + رابط المقال الدائم */}
+      {!focusedReading && (
       <nav
-        aria-label="مسار التصفح"
+        aria-label={isEn ? 'Breadcrumb' : 'مسار التصفح'}
         className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#54595d]"
       >
         <ol className="flex flex-wrap items-center gap-1">
@@ -370,11 +789,11 @@ export function ArticleView({
               }}
               className="text-[#3366cc] hover:underline"
             >
-              الرئيسية
+              {isEn ? 'Home' : 'الرئيسية'}
             </a>
           </li>
           <li aria-hidden="true">
-            <ChevronLeft className="w-3 h-3 text-[#a2a9b1]" />
+            <BreadcrumbChevron className="w-3 h-3 text-[#a2a9b1]" />
           </li>
           <li>
             <a
@@ -387,167 +806,209 @@ export function ArticleView({
               }}
               className="text-[#3366cc] hover:underline"
             >
-              بوابة {article.portal}
+              {isEn ? translatePortalLabel(article.portal, lang) : `بوابة ${article.portal}`}
             </a>
           </li>
+          {effectiveSubcategories[0] && (
+            <>
+              <li aria-hidden="true">
+                <BreadcrumbChevron className="w-3 h-3 text-[#a2a9b1]" />
+              </li>
+              <li>
+                <a
+                  href={getSubcategoryPath(effectiveSubcategories[0], article.portal)}
+                  onClick={(e) => {
+                    if (onSelectSubcategory && shouldHandleClientNavigation(e)) {
+                      e.preventDefault();
+                      onSelectSubcategory(effectiveSubcategories[0]);
+                    }
+                  }}
+                  className="text-[#14866d] hover:underline"
+                >
+                  {translateSubcategory(effectiveSubcategories[0], lang)}
+                </a>
+              </li>
+            </>
+          )}
           <li aria-hidden="true">
-            <ChevronLeft className="w-3 h-3 text-[#a2a9b1]" />
+            <BreadcrumbChevron className="w-3 h-3 text-[#a2a9b1]" />
           </li>
           <li aria-current="page" className="text-[#202122] font-medium truncate max-w-[260px]">
-            {article.name}
+            {displayTitle}
           </li>
         </ol>
 
         <button
           type="button"
           onClick={handleCopyPermalink}
-          className="inline-flex items-center gap-1 text-[11px] text-[#54595d] hover:text-[#3366cc] transition cursor-pointer"
-          title={`نسخ الرابط الدائم: ${articlePermalink}`}
+          className="hidden sm:inline-flex items-center gap-1 text-[11px] text-[#54595d] hover:text-[#3366cc] transition cursor-pointer whitespace-nowrap"
+          title={isEn ? `Copy permalink: ${articlePermalink}` : `نسخ الرابط الدائم: ${articlePermalink}`}
         >
           {copiedLink ? (
             <>
               <Check className="w-3 h-3 text-[#14866d]" aria-hidden="true" />
-              <span className="text-[#14866d] font-medium">تم نسخ رابط المقال</span>
+              <span className="text-[#14866d] font-medium">
+                {isEn ? 'Article link copied' : 'تم نسخ رابط المقال'}
+              </span>
             </>
           ) : (
             <>
               <Link2 className="w-3 h-3" aria-hidden="true" />
-              <span>نسخ رابط المقال</span>
+              <span>{isEn ? 'Copy permalink' : 'نسخ رابط المقال'}</span>
             </>
           )}
         </button>
       </nav>
+      )}
 
-      {/* 1. عنوان المقالة المستقل خارج الصندوق الرئيسي (Vector 2022 firstHeading) */}
-      <header className="border-b border-[#a2a9b1] pb-2 flex flex-wrap items-baseline justify-between gap-3">
-        <h1 className="wiki-title text-[28px] sm:text-[34px] leading-[1.25] font-bold text-[#202122] tracking-tight">
-          {article.name}
-        </h1>
+      {/* 1. عنوان المقالة المستقل خارج الصندوق الرئيسي */}
+      <header
+        className={`border-b border-[#eaecf0] pb-2.5 flex flex-wrap items-baseline justify-between gap-3 ${
+          focusedReading ? 'max-w-[74ch] mx-auto w-full pt-2 pb-4' : ''
+        }`}
+      >
+        <div className="space-y-0.5 min-w-0">
+          {focusedReading && (
+            <div className="text-xs font-medium text-[#54595d] pb-1">
+              {isEn ? translatePortalLabel(article.portal, lang) : `بوابة ${article.portal}`}
+            </div>
+          )}
+          <h1 className="wiki-title text-[26px] sm:text-[34px] leading-[1.25] font-bold text-[#202122] tracking-tight">
+            {displayTitle}
+          </h1>
+          {isEn && localized.hasEnglishMeta && !showArabicOriginal && (
+            <div dir="rtl" className="text-xs text-[#54595d] font-medium">
+              {article.name}
+            </div>
+          )}
+        </div>
 
-        <div className="flex items-center gap-3 text-xs text-[#54595d]">
-          <a
-            href={portalHref}
-            onClick={(e) => {
-              if (shouldHandleClientNavigation(e)) {
-                e.preventDefault();
-                onSelectPortal(article.portal);
-              }
-            }}
-            className="text-[#3366cc] hover:underline font-medium"
-          >
-            بوابة {article.portal}
-          </a>
-          <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
+        {!focusedReading && (
+        <div className="flex flex-wrap items-center gap-2.5 text-xs text-[#54595d]">
           {article.isFeatured && (
             <span
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xs bg-[#eefaf5] border border-[#9fd5c8] text-[#0e6b57] font-bold text-[11px]"
-              title="مقالة متميزة ومعتمدة كمرجع موثّق في ويكي فيلي"
+              title={
+                isEn
+                  ? 'Featured verified article on Wiki Feyli'
+                  : 'مقالة متميزة ومعتمدة كمرجع موثّق في ويكي فيلي'
+              }
             >
               <Star className="w-3.5 h-3.5 text-[#14866d] fill-[#14866d]" aria-hidden="true" />
-              <span>مقالة متميزة</span>
+              <span>{isEn ? 'Featured' : 'مقالة متميزة'}</span>
             </span>
           )}
           {stubStatus.isStub && (
             <span
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xs bg-amber-50 border border-amber-300 text-[#8a5300] font-bold text-[11px]"
               title={
-                stubStatus.reason === 'manual'
-                  ? 'موسومة كبذرة — مقالة قصيرة تحتاج إثراءً وتطويرًا'
-                  : 'مقالة قصيرة موسومة تلقائياً كبذرة وتحتاج إلى إثراء'
+                isEn
+                  ? 'Short stub article needing further documentation'
+                  : stubStatus.reason === 'manual'
+                    ? 'موسومة كبذرة — مقالة قصيرة تحتاج إثراءً وتطويرًا'
+                    : 'مقالة قصيرة موسومة تلقائياً كبذرة وتحتاج إلى إثراء'
               }
             >
               <Sprout className="w-3.5 h-3.5 text-[#ac6600]" aria-hidden="true" />
-              <span>بذرة</span>
+              <span>{isEn ? 'Stub' : 'بذرة'}</span>
             </span>
           )}
           {article.needsSources && (
             <span
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-xs bg-[#fef2f2] border border-[#f2c2c2] text-[#9b1c1c] font-bold text-[11px]"
-              title="هذه المقالة بحاجة إلى تدعيم إضافي بالمصادر والمراجع الموثوقة"
+              title={
+                isEn
+                  ? 'This article needs additional verified references'
+                  : 'هذه المقالة بحاجة إلى تدعيم إضافي بالمصادر والمراجع الموثوقة'
+              }
             >
               <FileWarning className="w-3.5 h-3.5 text-[#b32424]" aria-hidden="true" />
-              <span>بحاجة لمصادر</span>
+              <span>{isEn ? 'Needs sources' : 'بحاجة لمصادر'}</span>
             </span>
           )}
           <span
             className="inline-flex items-center gap-1 text-[#54595d]"
-            title="تخضع هذه الصفحة لإشراف الأعضاء المعتمدين قبل نشر التعديلات"
+            title={
+              isEn
+                ? 'This page is maintained under peer-reviewed editorial supervision'
+                : 'تخضع هذه الصفحة لإشراف الأعضاء المعتمدين قبل نشر التعديلات'
+            }
           >
             <BadgeCheck className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
-            <span>
-              {article.protectionLevel === 'strict-review'
-                ? 'مراجعة مشددة'
-                : article.protectionLevel === 'open'
-                  ? 'مفتوحة التوثيق'
-                  : 'محمية جزئياً'}
-            </span>
+            <span>{translateProtectionLevel(article.protectionLevel, lang)}</span>
           </span>
         </div>
+        )}
       </header>
 
-      {/* 2. شريط تبويبات Vector 2022 أسفل العنوان مباشرة */}
+      {/* 2. شريط تبويبات المقالة — صف واحد سلس وقابل للتمرير الأفقي على الجوال */}
+      {!focusedReading && (
       <nav
-        aria-label="أدوات المقالة"
-        className="flex flex-wrap items-center justify-between border-b border-[#eaecf0] gap-y-1"
+        aria-label={isEn ? 'Article Tools' : 'أدوات المقالة'}
+        className="flex items-center justify-between gap-4 border-b border-[#eaecf0] overflow-x-auto no-scrollbar"
       >
-        <div className="flex items-center gap-5">
+        <div className="flex items-center gap-4 sm:gap-5 shrink-0">
           <button
             type="button"
             onClick={() => onTabChange('read')}
-            className={`wiki-tab flex items-center gap-1.5 cursor-pointer ${
+            className={`wiki-tab flex items-center gap-1.5 min-h-[40px] cursor-pointer whitespace-nowrap ${
               activeTab === 'read' ? 'active' : ''
             }`}
           >
             <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>المقالة</span>
+            <span>{isEn ? 'Article' : 'المقالة'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => onTabChange('sources')}
+            className={`wiki-tab flex items-center gap-1.5 min-h-[40px] cursor-pointer whitespace-nowrap ${
+              activeTab === 'sources' ? 'active' : ''
+            }`}
+          >
+            <BookMarked className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>{isEn ? 'Sources' : 'المصادر'}</span>
+            <span className="font-mono-tabular text-[11px] text-[#54595d]">
+              ({article.references.length})
+            </span>
           </button>
           <button
             type="button"
             onClick={() => onTabChange('talk')}
-            className={`wiki-tab flex items-center gap-1.5 cursor-pointer ${
+            className={`wiki-tab flex items-center gap-1.5 min-h-[40px] cursor-pointer whitespace-nowrap ${
               activeTab === 'talk' ? 'active' : ''
             }`}
           >
             <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>نقاش</span>
+            <span>{isEn ? 'Talk' : 'نقاش'}</span>
             <span className="font-mono-tabular text-[11px] text-[#54595d]">
               ({article.talkMessages.length})
             </span>
           </button>
         </div>
 
-        <div className="flex items-center gap-5 overflow-x-auto">
-          <button
-            type="button"
-            onClick={() => onTabChange('read')}
-            className={`wiki-tab hidden sm:flex items-center gap-1 cursor-pointer whitespace-nowrap ${
-              activeTab === 'read' ? 'active' : ''
-            }`}
-          >
-            <span>اقرأ</span>
-          </button>
+        <div className="flex items-center gap-4 sm:gap-5 shrink-0">
           <button
             type="button"
             onClick={() => onTabChange('edit')}
-            className={`wiki-tab flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`wiki-tab flex items-center gap-1.5 min-h-[40px] cursor-pointer whitespace-nowrap ${
               activeTab === 'edit' ? 'active' : ''
             }`}
           >
             <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>اقترح تعديلاً</span>
+            <span>{isEn ? 'Suggest Edit' : 'اقترح تعديلاً'}</span>
           </button>
           <button
             type="button"
             onClick={() => onTabChange('history')}
-            className={`wiki-tab flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+            className={`wiki-tab flex items-center gap-1.5 min-h-[40px] cursor-pointer whitespace-nowrap ${
               activeTab === 'history' ? 'active' : ''
             }`}
           >
             <History className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>تاريخ المراجعات</span>
+            <span>{isEn ? 'History' : 'المراجعات'}</span>
             {pendingForArticle.length > 0 && (
               <span className="font-mono-tabular text-[11px] bg-amber-100 text-amber-900 border border-amber-300 px-1.5 rounded-xs font-bold">
-                {pendingForArticle.length} معلق
+                {pendingForArticle.length}
               </span>
             )}
           </button>
@@ -555,52 +1016,52 @@ export function ArticleView({
             <button
               type="button"
               onClick={() => onTabChange('control')}
-              className={`wiki-tab flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              className={`wiki-tab flex items-center gap-1.5 min-h-[40px] cursor-pointer whitespace-nowrap ${
                 activeTab === 'control' ? 'active' : ''
               }`}
             >
               <Settings className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>تحكم الصفحة</span>
+              <span>{isEn ? 'Page Control' : 'تحكم'}</span>
             </button>
           )}
         </div>
       </nav>
+      )}
 
-      {/* 3. سطر التعريف الموسوعي (Vector 2022 siteSub) + شريط الإشراف المدمج */}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#54595d] pb-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span>من {settings.siteName}، الموسوعة الحرة</span>
+      {/* 3. تاريخ آخر مراجعة والمساهمات المعلقة (بدون تكرار شعار الموقع) */}
+      {!focusedReading && (latestRevision || pendingForArticle.length > 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#54595d]">
           {latestRevision && (
-            <>
-              <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
-              <span className="text-[11px] font-mono-tabular">
-                آخر مراجعة: {latestRevision.timestamp}
-                {latestRevision.approver ? ` (${latestRevision.approver})` : ''}
-              </span>
-            </>
+            <span className="font-mono-tabular">
+              {isEn ? 'Last reviewed: ' : 'آخر مراجعة: '}
+              {latestRevision.timestamp}
+              {latestRevision.approver ? ` · ${latestRevision.approver}` : ''}
+            </span>
           )}
-        </div>
 
-        {pendingForArticle.length > 0 && (
-          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          {pendingForArticle.length > 0 && (
             <button
               type="button"
               onClick={() => onTabChange('history')}
               className="text-[#3366cc] hover:underline font-medium inline-flex items-center gap-1 cursor-pointer"
             >
               <GitPullRequest className="w-3 h-3" aria-hidden="true" />
-              <span>{pendingForArticle.length} مساهمة بانتظار المراجعة</span>
+              <span>
+                {isEn
+                  ? `${pendingForArticle.length} pending edit(s)`
+                  : `${pendingForArticle.length} مساهمة بانتظار المراجعة`}
+              </span>
             </button>
-          </div>
-        )}
-      </div>
+          )}
+        </div>
+      )}
 
       {/* 4. تبويب القراءة (Vector 2022 Body Layout) */}
       {(activeTab === 'read' ||
         (activeTab === 'control' && !(showPageControlTab && isAdminSession))) && (
         <div className="space-y-4 pt-1">
-          {/* شريط الوسم السريع للمشرفين — تحديث فوري للحالة في قاعدة البيانات بنقرة واحدة */}
-          {isAdminSession && onQuickToggleTag && (
+          {/* شريط الوسم السريع للمشرفين — حصرياً داخل معاينة لوحة التحكم */}
+          {!focusedReading && showPageControlTab && isAdminSession && onQuickToggleTag && (
             <section
               aria-label="شريط الوسم السريع للمشرفين"
               className="bg-[#f8f9fa] border border-[#c8ccd1] rounded-xs px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3"
@@ -690,30 +1151,12 @@ export function ArticleView({
             </section>
           )}
 
-          {/* تنبيه وسم «مقالة متميزة» */}
-          {article.isFeatured && (
-            <aside
-              role="note"
-              aria-label="مقالة متميزة"
-              className="bg-[#eefaf5] border border-[#9fd5c8] border-r-4 border-r-[#14866d] rounded-xs px-4 py-3 flex items-center gap-3"
-            >
-              <div className="w-8 h-8 rounded bg-[#dcf3ea] border border-[#9fd5c8] flex items-center justify-center shrink-0">
-                <Star className="w-4 h-4 text-[#14866d] fill-[#14866d]" aria-hidden="true" />
-              </div>
-              <div className="text-xs leading-relaxed text-[#0e4e40]">
-                <strong className="font-bold text-[#0b3e33]">مقالة متميزة في ويكي فيلي:</strong>{' '}
-                تم اختيار هذه المقالة واعتمادها ضمن المقالات المتميزة لاستيفائها معايير التوثيق
-                الموسوعي والدقة التاريخية وتعدد المراجع الموثوقة.
-              </div>
-            </aside>
-          )}
-
           {/* تنبيه وسم «بحاجة لمصادر» */}
-          {article.needsSources && (
+          {!focusedReading && article.needsSources && (
             <aside
               role="note"
-              aria-label="تنبيه بحاجة لمصادر"
-              className="bg-[#fef2f2] border border-[#f2c2c2] border-r-4 border-r-[#b32424] rounded-xs p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              aria-label={isEn ? 'Needs sources notice' : 'تنبيه بحاجة لمصادر'}
+              className="bg-[#fef2f2] border border-[#f2c2c2] rounded-xs p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
               <div className="flex items-start gap-3">
                 <div className="w-9 h-9 rounded bg-red-100 border border-[#f2c2c2] flex items-center justify-center shrink-0 mt-0.5">
@@ -721,12 +1164,22 @@ export function ArticleView({
                 </div>
                 <div className="space-y-1">
                   <h2 className="text-sm font-bold text-[#7a1616]">
-                    هذه المقالة بحاجة إلى مصادر ومراجع موثوقة
+                    {isEn
+                      ? 'This article needs additional reliable sources'
+                      : 'هذه المقالة بحاجة إلى مصادر ومراجع موثوقة'}
                   </h2>
                   <p className="text-xs leading-relaxed text-[#6b2121]">
-                    تحتاج المعلومات الواردة في مقالة <strong>«{article.name}»</strong> إلى مزيد من
-                    الاستشهادات بمصادر تاريخية أو أكاديمية أو صحفية موثوقة للتحقق من دقتها
-                    الموسوعية.
+                    {isEn ? (
+                      <>
+                        Information in <strong>"{displayTitle}"</strong> requires additional citations from historical, academic, or archival sources to verify encyclopedic accuracy.
+                      </>
+                    ) : (
+                      <>
+                        تحتاج المعلومات الواردة في مقالة <strong>«{article.name}»</strong> إلى مزيد من
+                        الاستشهادات بمصادر تاريخية أو أكاديمية أو صحفية موثوقة للتحقق من دقتها
+                        الموسوعية.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -737,18 +1190,18 @@ export function ArticleView({
                   className="px-3.5 py-1.5 bg-[#b32424] hover:bg-[#8f1b1b] text-white text-xs font-bold rounded inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 >
                   <Plus className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>أضف مصادر للمقالة</span>
+                  <span>{isEn ? 'Add Sources' : 'أضف مصادر للمقالة'}</span>
                 </button>
               </div>
             </aside>
           )}
 
           {/* تنبيه وسم «بذرة» المرئي أعلى المقالة القصيرة لتشجيع الزوار على إثرائها */}
-          {stubStatus.isStub && (
+          {!focusedReading && stubStatus.isStub && (
             <aside
               role="note"
-              aria-label="تنبيه مقالة بذرة"
-              className="bg-[#fef9e7] border border-[#e2c98d] border-r-4 border-r-[#ac6600] rounded-xs p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+              aria-label={isEn ? 'Stub article notice' : 'تنبيه مقالة بذرة'}
+              className="bg-[#fef9e7] border border-[#e2c98d] rounded-xs p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
             >
               <div className="flex items-start gap-3">
                 <div className="w-9 h-9 rounded bg-amber-100 border border-[#e2c98d] flex items-center justify-center shrink-0 mt-0.5">
@@ -757,18 +1210,32 @@ export function ArticleView({
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-sm font-bold text-[#613900]">
-                      هذه المقالة «بذرة» قصيرة ولم تكتمل بعد
+                      {isEn
+                        ? 'This article is a stub and needs expansion'
+                        : 'هذه المقالة «بذرة» قصيرة ولم تكتمل بعد'}
                     </h2>
                     <span className="text-[11px] font-mono-tabular px-1.5 py-0.5 rounded-xs bg-white/80 border border-[#e2c98d] text-[#7a4b00]">
-                      {stubStatus.reason === 'manual'
-                        ? 'وسم بذرة يدوي'
-                        : `تلقائي · ${stubStatus.wordCount} كلمة`}
+                      {isEn
+                        ? stubStatus.reason === 'manual'
+                          ? 'Manual stub tag'
+                          : `Auto · ${stubStatus.wordCount} words`
+                        : stubStatus.reason === 'manual'
+                          ? 'وسم بذرة يدوي'
+                          : `تلقائي · ${stubStatus.wordCount} كلمة`}
                     </span>
                   </div>
                   <p className="text-xs leading-relaxed text-[#5c3d0e]">
-                    لا يزال محتوى مقالة <strong>«{article.name}»</strong> مختصراً ويحتاج إلى مزيد
-                    من المعلومات الموثقة والأقسام التفصيلية والمراجع. يمكنك المساهمة في توثيق
-                    التراث الفيلي وتطوير هذه الصفحة بإضافة مصادر أو فقرات جديدة.
+                    {isEn ? (
+                      <>
+                        The entry <strong>"{displayTitle}"</strong> is currently brief and invites additional documented sections and references. Help preserve Feyli Kurdish heritage by contributing verified content.
+                      </>
+                    ) : (
+                      <>
+                        لا يزال محتوى مقالة <strong>«{article.name}»</strong> مختصراً ويحتاج إلى مزيد
+                        من المعلومات الموثقة والأقسام التفصيلية والمراجع. يمكنك المساهمة في توثيق
+                        التراث الفيلي وتطوير هذه الصفحة بإضافة مصادر أو فقرات جديدة.
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
@@ -780,7 +1247,7 @@ export function ArticleView({
                   className="px-3.5 py-1.5 bg-[#ac6600] hover:bg-[#8a5200] text-white text-xs font-bold rounded inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
                 >
                   <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>ساهم في إثراء المقالة</span>
+                  <span>{isEn ? 'Expand Article' : 'ساهم في إثراء المقالة'}</span>
                 </button>
                 <button
                   type="button"
@@ -788,31 +1255,628 @@ export function ArticleView({
                   className="px-3 py-1.5 bg-white hover:bg-amber-50 text-[#7a4b00] border border-[#d6b872] text-xs font-semibold rounded inline-flex items-center gap-1 transition cursor-pointer whitespace-nowrap"
                 >
                   <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>ناقش المصادر</span>
+                  <span>{isEn ? 'Discuss Sources' : 'ناقش المصادر'}</span>
                 </button>
               </div>
             </aside>
           )}
 
-          <div className="flex flex-col md:flex-row-reverse gap-7 items-start">
+          {/* شريط أدوات القراءة الأكاديمية (وقت القراءة، القراءة المركزة، حجم الخط، الاستشهاد، وتبديل اللغة) */}
+          {!focusedReading && (
+          <div
+            aria-label={isEn ? 'Reading utility bar' : 'شريط أدوات القراءة'}
+            className="bg-[#f8f9fa] border border-[#c8ccd1] rounded-xs px-3.5 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+          >
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#54595d]">
+              <span className="inline-flex items-center gap-1.5 font-mono-tabular">
+                <Clock className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
+                <span>
+                  {isEn
+                    ? `~${readingMetrics.minutes} min read · ${readingMetrics.words.toLocaleString('en-US')} words`
+                    : `وقت القراءة: ~${readingMetrics.minutes} د · ${readingMetrics.words.toLocaleString('ar-IQ')} كلمة`}
+                </span>
+              </span>
+              {isEn && (
+                <span className="inline-flex items-center gap-1 text-[11px] text-[#14866d] font-medium">
+                  <Languages className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>
+                    {useEnglishBody
+                      ? 'Full English Edition'
+                      : localized.hasEnglishMeta && !showArabicOriginal
+                        ? 'English Overview · Archival Arabic Body'
+                        : 'Original Arabic Text'}
+                  </span>
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                aria-pressed={focusedReading}
+                onClick={() => setFocusedReading(true)}
+                className="min-h-[32px] px-2.5 py-1 bg-[#eaf3ff] hover:bg-[#dcebff] dark:bg-slate-800 dark:hover:bg-slate-700 text-[#1d4ed8] dark:text-sky-300 border border-[#93b4f0] dark:border-sky-500/50 rounded-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap wiki-no-print"
+                title={
+                  isEn
+                    ? 'Hide sidebar, table of contents, and infobox for distraction-free reading'
+                    : 'إخفاء القائمة الجانبية وفهرس المحتويات وصندوق المعلومات لتوسيع مساحة القراءة'
+                }
+              >
+                <Maximize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span>{isEn ? 'Focus Mode' : 'القراءة المركزة'}</span>
+              </button>
+
+              {isEn && localized.hasEnglishBody && (
+                <button
+                  type="button"
+                  onClick={() => setShowArabicOriginal((prev) => !prev)}
+                  className="px-2.5 py-1 bg-white hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Languages className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
+                  <span>
+                    {showArabicOriginal ? 'Read English Edition' : 'Show Arabic Original'}
+                  </span>
+                </button>
+              )}
+
+              <div
+                className="inline-flex items-center border border-[#c8ccd1] rounded-xs bg-white overflow-hidden"
+                role="group"
+                aria-label={isEn ? 'Reading text size' : 'حجم خط القراءة'}
+              >
+                <span className="px-2 py-1 text-[#54595d] border-e border-[#eaecf0] inline-flex items-center">
+                  <Type className="w-3 h-3" aria-hidden="true" />
+                </span>
+                {(
+                  [
+                    { id: 'sm', label: 'A-' },
+                    { id: 'md', label: 'A' },
+                    { id: 'lg', label: 'A+' }
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={readerFontSize === opt.id}
+                    onClick={() => setReaderFontSize(opt.id)}
+                    className={`px-2 py-1 text-[11px] font-bold cursor-pointer transition ${
+                      readerFontSize === opt.id
+                        ? 'bg-[#3366cc] text-white'
+                        : 'text-[#202122] hover:bg-[#f8f9fa]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCopyCitation}
+                className="px-2.5 py-1 bg-white hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                title={
+                  isEn
+                    ? 'Copy formatted academic citation to clipboard'
+                    : 'نسخ صيغة الاستشهاد الأكاديمي لهذه المقالة'
+                }
+              >
+                {copiedCitation ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-[#14866d]" aria-hidden="true" />
+                    <span className="text-[#14866d]">
+                      {isEn ? 'Citation copied' : 'تم نسخ الاستشهاد'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Quote className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
+                    <span>{isEn ? 'Cite Article' : 'استشهاد بالمقالة'}</span>
+                  </>
+                )}
+              </button>
+
+              {/* Share Menu */}
+              <div className="relative wiki-no-print">
+                <button
+                  type="button"
+                  onClick={() => setIsShareMenuOpen((prev) => !prev)}
+                  aria-expanded={isShareMenuOpen}
+                  className="px-2.5 py-1 bg-white hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  title={isEn ? 'Share this article' : 'مشاركة هذه المقالة'}
+                >
+                  <Share2 className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
+                  <span>{isEn ? 'Share' : 'مشاركة'}</span>
+                </button>
+                {isShareMenuOpen && (
+                  <div className="absolute end-0 mt-1.5 w-48 rounded border border-[#a2a9b1] bg-white dark:bg-slate-900 shadow-lg z-40 py-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleCopyPermalink();
+                        setIsShareMenuOpen(false);
+                      }}
+                      className="w-full px-3 py-1.5 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2 cursor-pointer"
+                    >
+                      <Link2 className="w-3.5 h-3.5 text-[#3366cc]" />
+                      <span>{isEn ? 'Copy Link' : 'نسخ رابط المقال'}</span>
+                    </button>
+                    <a
+                      href={`https://wa.me/?text=${encodeURIComponent(`${displayTitle} — ${articlePermalink}`)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setIsShareMenuOpen(false)}
+                      className="w-full px-3 py-1.5 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-[#14866d]" />
+                      <span>{isEn ? 'Share on WhatsApp' : 'مشاركة عبر واتساب'}</span>
+                    </a>
+                    <a
+                      href={`https://t.me/share/url?url=${encodeURIComponent(articlePermalink)}&text=${encodeURIComponent(displayTitle)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setIsShareMenuOpen(false)}
+                      className="w-full px-3 py-1.5 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-[#3366cc]" />
+                      <span>{isEn ? 'Share on Telegram' : 'مشاركة عبر تيليغرام'}</span>
+                    </a>
+                    <a
+                      href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(displayTitle)}&url=${encodeURIComponent(articlePermalink)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setIsShareMenuOpen(false)}
+                      className="w-full px-3 py-1.5 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 text-[#54595d]" />
+                      <span>{isEn ? 'Share on X' : 'مشاركة عبر منصة X'}</span>
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {/* Print / PDF */}
+              <button
+                type="button"
+                onClick={handlePrintArticle}
+                aria-label={isEn ? 'Print or save as PDF' : 'طباعة المقالة أو حفظها بصيغة PDF'}
+                className="wiki-no-print px-2.5 py-1 bg-white hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                title={isEn ? 'Print or save as PDF' : 'طباعة المقالة أو حفظها بصيغة PDF'}
+              >
+                <Printer className="w-3.5 h-3.5 text-[#54595d]" aria-hidden="true" />
+                <span className="hidden sm:inline">{isEn ? 'Print' : 'طباعة'}</span>
+              </button>
+
+              {/* Report Editorial Error */}
+              <button
+                type="button"
+                onClick={() => {
+                  setIsShareMenuOpen(false);
+                  setReportSentSuccess(false);
+                  setIsReportModalOpen(true);
+                }}
+                aria-label={isEn ? 'Report editorial error' : 'الإبلاغ عن خطأ توثيقي'}
+                className="wiki-no-print px-2.5 py-1 bg-white hover:bg-amber-50 text-[#54595d] hover:text-[#8a5300] border border-[#c8ccd1] rounded-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                title={
+                  isEn
+                    ? 'Report a factual or citation error to the editorial board'
+                    : 'الإبلاغ عن خطأ توثيقي أو معلومة بحاجة لمراجعة'
+                }
+              >
+                <Flag className="w-3.5 h-3.5 text-[#ac6600]" aria-hidden="true" />
+                <span className="hidden sm:inline">{isEn ? 'Report' : 'إبلاغ'}</span>
+              </button>
+            </div>
+          </div>
+          )}
+
+          {/* Report Error Modal */}
+          {isReportModalOpen && (
+            <div
+              className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 wiki-no-print"
+              role="dialog"
+              aria-modal="true"
+              onClick={() => setIsReportModalOpen(false)}
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-md rounded border border-[#a2a9b1] dark:border-slate-700 bg-white dark:bg-slate-900 p-5 shadow-xl space-y-4"
+              >
+                <div className="flex items-start justify-between gap-3 border-b border-[#eaecf0] dark:border-slate-800 pb-3">
+                  <div>
+                    <h3 className="text-[16px] font-bold text-[#202122] dark:text-slate-100">
+                      {isEn ? 'Report a Documentation Error' : 'الإبلاغ عن خطأ توثيقي أو معلومة'}
+                    </h3>
+                    <p className="text-xs text-[#54595d] dark:text-slate-400 mt-0.5 line-clamp-1">
+                      {displayTitle}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsReportModalOpen(false)}
+                    className="p-1 text-[#54595d] hover:text-[#202122] cursor-pointer"
+                    aria-label={isEn ? 'Close' : 'إغلاق'}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {reportSentSuccess ? (
+                  <div className="rounded border border-emerald-200 bg-emerald-50 dark:bg-emerald-950/40 p-4 text-center space-y-2">
+                    <CheckCircle2 className="w-6 h-6 text-[#14866d] mx-auto" />
+                    <p className="text-sm font-bold text-[#0e4e40] dark:text-emerald-200">
+                      {isEn
+                        ? 'Your editorial report has been logged for review.'
+                        : 'تم تسجيل بلاغك التوثيقي وإرساله إلى صفحة النقاش والمراجعة.'}
+                    </p>
+                  </div>
+                ) : !isSignedIn ? (
+                  <div className="space-y-3 text-sm text-[#3b3e42] dark:text-slate-300">
+                    <p>
+                      {isEn
+                        ? 'Please sign in with Google to submit a verified correction report to our editorial review queue.'
+                        : 'يرجى تسجيل الدخول بحساب Google لإرسال بلاغ تصويب موثّق إلى هيئة التحرير.'}
+                    </p>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsReportModalOpen(false)}
+                        className="px-3 py-1.5 rounded border border-[#c8ccd1] text-xs font-semibold cursor-pointer"
+                      >
+                        {isEn ? 'Cancel' : 'إلغاء'}
+                      </button>
+                      {onSignIn && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsReportModalOpen(false);
+                            onSignIn();
+                          }}
+                          className="px-4 py-1.5 rounded bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs font-semibold cursor-pointer"
+                        >
+                          {isEn ? 'Sign in with Google' : 'تسجيل الدخول بـ Google'}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSubmitErrorReport} className="space-y-3 text-xs">
+                    <div>
+                      <label className="block font-semibold text-[#202122] dark:text-slate-200 mb-1">
+                        {isEn ? 'Issue Type' : 'نوع الملاحظة'}
+                      </label>
+                      <select
+                        value={reportCategory}
+                        onChange={(e) => setReportCategory(e.target.value)}
+                        className="w-full rounded border border-[#a2a9b1] bg-white px-2.5 py-2 text-xs"
+                      >
+                        <option value="factual">
+                          {isEn ? 'Factual / Historical Correction' : 'تصويب معلومة تاريخية أو واقعية'}
+                        </option>
+                        <option value="source">
+                          {isEn ? 'Missing or Broken Reference' : 'نقص أو خطأ في المراجع والمصادر'}
+                        </option>
+                        <option value="translation">
+                          {isEn ? 'Translation / Spelling Issue' : 'ملاحظة لغوية أو ترجمة'}
+                        </option>
+                        <option value="other">
+                          {isEn ? 'Other Editorial Note' : 'ملاحظة تحريرية أخرى'}
+                        </option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-[#202122] dark:text-slate-200 mb-1">
+                        {isEn ? 'Your Name (Optional)' : 'الاسم (اختياري)'}
+                      </label>
+                      <input
+                        type="text"
+                        value={reportReporterName}
+                        onChange={(e) => setReportReporterName(e.target.value)}
+                        placeholder={userDisplayName || (isEn ? 'Your name' : 'اسمك أو صفتك')}
+                        className="w-full rounded border border-[#a2a9b1] bg-white px-2.5 py-1.5 text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block font-semibold text-[#202122] dark:text-slate-200 mb-1">
+                        {isEn ? 'Details & Suggested Source *' : 'تفاصيل الخطأ والمصدر المقترح *'}
+                      </label>
+                      <textarea
+                        required
+                        rows={4}
+                        value={reportDetails}
+                        onChange={(e) => setReportDetails(e.target.value)}
+                        placeholder={
+                          isEn
+                            ? 'Describe the passage that needs correction and cite a reference if available...'
+                            : 'اذكر الفقرة أو المعلومة التي تحتاج لتصويب وأرفق المصدر المرجعي إن وجد...'
+                        }
+                        className="w-full rounded border border-[#a2a9b1] bg-white px-2.5 py-2 text-xs leading-relaxed"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setIsReportModalOpen(false)}
+                        className="px-3 py-1.5 rounded border border-[#c8ccd1] text-xs font-semibold cursor-pointer"
+                      >
+                        {isEn ? 'Cancel' : 'إلغاء'}
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-4 py-1.5 rounded bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs font-semibold cursor-pointer"
+                      >
+                        {isEn ? 'Submit Report' : 'إرسال البلاغ'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="flex flex-col xl:flex-row gap-6 items-start">
+            {/* فهرس المحتويات العائم (Sticky TOC) مع تتبع القسم الحالي وأيقونة التصغير/التكبير */}
+            {!focusedReading && toc.shouldShowInlineToc && (
+              <aside
+                aria-label={isEn ? 'Floating table of contents' : 'فهرس المحتويات العائم'}
+                className="w-full xl:w-[238px] xl:sticky xl:top-20 z-10 shrink-0"
+              >
+                <nav
+                  aria-label={isEn ? 'Table of Contents' : 'فهرس المحتويات'}
+                  className="bg-[#f8f9fa] border border-[#a2a9b1] rounded-xs text-[13px] overflow-hidden"
+                >
+                  <div className="flex items-center justify-between gap-2 px-3 py-2 bg-white border-b border-[#eaecf0]">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <List className="w-3.5 h-3.5 text-[#3366cc] shrink-0" aria-hidden="true" />
+                      <span className="font-bold text-[#202122] whitespace-nowrap">
+                        {isEn ? 'Contents' : 'فهرس المحتويات'}
+                      </span>
+                      <span className="text-[11px] text-[#54595d] font-mono-tabular whitespace-nowrap shrink-0">
+                        ({toc.items.length + 1})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsTocCollapsed((prev) => !prev)}
+                      aria-expanded={!isTocCollapsed}
+                      aria-label={
+                        isEn
+                          ? isTocCollapsed
+                            ? 'Expand table of contents'
+                            : 'Minimize table of contents'
+                          : isTocCollapsed
+                            ? 'تكبير فهرس المحتويات'
+                            : 'تصغير فهرس المحتويات'
+                      }
+                      title={
+                        isEn
+                          ? isTocCollapsed
+                            ? 'Expand table of contents'
+                            : 'Minimize table of contents'
+                          : isTocCollapsed
+                            ? 'تكبير فهرس المحتويات'
+                            : 'تصغير فهرس المحتويات'
+                      }
+                      className="p-1.5 rounded-xs border border-[#c8ccd1] bg-[#f8f9fa] hover:bg-[#eaf3ff] hover:border-[#3366cc] text-[#202122] hover:text-[#3366cc] transition inline-flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      {isTocCollapsed ? (
+                        <Maximize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      ) : (
+                        <Minimize2 className="w-3.5 h-3.5" aria-hidden="true" />
+                      )}
+                      <span className="text-[11px] font-semibold">
+                        {isEn
+                          ? isTocCollapsed
+                            ? 'Expand'
+                            : 'Hide'
+                          : isTocCollapsed
+                            ? 'تكبير'
+                            : 'تصغير'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* مؤشر تقدم القراءة بين أقسام المقالة */}
+                  <div
+                    className="h-0.5 w-full bg-[#eaecf0] overflow-hidden"
+                    aria-hidden="true"
+                  >
+                    <div
+                      className={`h-full w-full ${
+                        isRtl ? 'origin-right' : 'origin-left'
+                      } bg-[#3366cc] transition-transform duration-200`}
+                      style={{ transform: `scaleX(${activeTocEntryMeta.progressRatio})` }}
+                    />
+                  </div>
+
+                  {/* عرض القسم المتتبع حالياً عند تصغير الفهرس */}
+                  {isTocCollapsed ? (
+                    <button
+                      type="button"
+                      onClick={() => setIsTocCollapsed(false)}
+                      className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-xs text-[#54595d] hover:bg-white transition cursor-pointer ${
+                        isRtl ? 'text-right' : 'text-left'
+                      }`}
+                      title={isEn ? 'Click to expand table of contents' : 'انقر لتكبير فهرس المحتويات'}
+                    >
+                      <span className="truncate">
+                        <span className="font-semibold text-[#202122]">
+                          {isEn ? 'Section: ' : 'القسم الحالي: '}
+                        </span>
+                        <span className="text-[#3366cc] font-medium">
+                          {activeTocEntryMeta.activeTitle}
+                        </span>
+                      </span>
+                      <span className="font-mono-tabular text-[11px] text-[#54595d] shrink-0">
+                        {activeTocEntryMeta.activeIndex + 1}/{activeTocEntryMeta.total}
+                      </span>
+                    </button>
+                  ) : (
+                    <ol className="px-2.5 py-2.5 space-y-1 max-h-[calc(100vh-12rem)] overflow-y-auto">
+                      <li>
+                        <a
+                          href="#sec-intro"
+                          aria-current={activeTocId === 'sec-intro' ? 'location' : undefined}
+                          onClick={(e) => {
+                            if (shouldHandleClientNavigation(e)) {
+                              e.preventDefault();
+                              handleJumpToSection('sec-intro');
+                            }
+                          }}
+                          className={`flex items-baseline gap-2 px-2 py-1 rounded-xs transition-colors ${
+                            activeTocId === 'sec-intro'
+                              ? 'bg-[#eaf3ff] text-[#202122] font-bold'
+                              : 'text-[#3366cc] hover:bg-white hover:text-[#2a4b8d]'
+                          }`}
+                        >
+                          <span className="font-mono-tabular text-[11px] text-[#54595d] shrink-0">
+                            0
+                          </span>
+                          <span className="leading-snug truncate">
+                            {isEn ? 'Introduction' : 'المقدمة'}
+                          </span>
+                        </a>
+                      </li>
+
+                      {toc.items.map((item) => {
+                        const isActive = activeTocId === item.id;
+                        return (
+                          <li key={item.id} className="space-y-0.5">
+                            <a
+                              href={`#${item.id}`}
+                              aria-current={isActive ? 'location' : undefined}
+                              onClick={(e) => {
+                                if (shouldHandleClientNavigation(e)) {
+                                  e.preventDefault();
+                                  handleJumpToSection(item.id);
+                                }
+                              }}
+                              className={`flex items-baseline gap-2 px-2 py-1 rounded-xs transition-colors ${
+                                isActive
+                                  ? 'bg-[#eaf3ff] text-[#202122] font-bold'
+                                  : 'text-[#3366cc] hover:bg-white hover:text-[#2a4b8d]'
+                              }`}
+                            >
+                              <span
+                                className={`font-mono-tabular text-[11px] shrink-0 ${
+                                  isActive ? 'text-[#3366cc] font-bold' : 'text-[#54595d]'
+                                }`}
+                              >
+                                {item.number}
+                              </span>
+                              <span className="leading-snug">{item.title}</span>
+                            </a>
+
+                            {item.children.length > 0 && (
+                              <ol className={`${isRtl ? 'pr-4' : 'pl-4'} space-y-0.5`}>
+                                {item.children.map((sub) => {
+                                  const isSubActive = activeTocId === sub.id;
+                                  return (
+                                    <li
+                                      key={sub.id}
+                                      className={
+                                        sub.level === 4 ? (isRtl ? 'pr-3' : 'pl-3') : ''
+                                      }
+                                    >
+                                      <a
+                                        href={`#${sub.id}`}
+                                        aria-current={isSubActive ? 'location' : undefined}
+                                        onClick={(e) => {
+                                          if (shouldHandleClientNavigation(e)) {
+                                            e.preventDefault();
+                                            handleJumpToSection(sub.id);
+                                          }
+                                        }}
+                                        className={`flex items-baseline gap-2 px-2 py-0.5 text-[12px] rounded-xs transition-colors ${
+                                          isSubActive
+                                            ? 'bg-[#eaf3ff] text-[#202122] font-bold'
+                                            : 'text-[#3366cc] hover:bg-white hover:text-[#2a4b8d]'
+                                        }`}
+                                      >
+                                        <span
+                                          className={`font-mono-tabular text-[11px] shrink-0 ${
+                                            isSubActive
+                                              ? 'text-[#3366cc] font-bold'
+                                              : 'text-[#54595d]'
+                                          }`}
+                                        >
+                                          {sub.number}
+                                        </span>
+                                        <span className="leading-snug">{sub.title}</span>
+                                      </a>
+                                    </li>
+                                  );
+                                })}
+                              </ol>
+                            )}
+                          </li>
+                        );
+                      })}
+
+                      <li className="pt-1 border-t border-[#eaecf0]">
+                        <a
+                          href={`#${toc.referencesItem.id}`}
+                          aria-current={
+                            activeTocId === toc.referencesItem.id ? 'location' : undefined
+                          }
+                          onClick={(e) => {
+                            if (shouldHandleClientNavigation(e)) {
+                              e.preventDefault();
+                              handleJumpToSection(toc.referencesItem.id);
+                            }
+                          }}
+                          className={`flex items-baseline gap-2 px-2 py-1 rounded-xs transition-colors ${
+                            activeTocId === toc.referencesItem.id
+                              ? 'bg-[#eaf3ff] text-[#202122] font-bold'
+                              : 'text-[#3366cc] hover:bg-white hover:text-[#2a4b8d]'
+                          }`}
+                        >
+                          <span
+                            className={`font-mono-tabular text-[11px] shrink-0 ${
+                              activeTocId === toc.referencesItem.id
+                                ? 'text-[#3366cc] font-bold'
+                                : 'text-[#54595d]'
+                            }`}
+                          >
+                            {toc.referencesItem.number}
+                          </span>
+                          <span className="leading-snug">
+                            {isEn ? 'References & Sources' : toc.referencesItem.title}
+                          </span>
+                        </a>
+                      </li>
+                    </ol>
+                  )}
+                </nav>
+              </aside>
+            )}
+
+            <div
+              className={`flex-1 min-w-0 flex flex-col gap-6 items-start ${
+                focusedReading ? 'w-full' : 'lg:flex-row-reverse lg:gap-7'
+              }`}
+            >
           {/* صندوق المعلومات الجانبي (Wikipedia Infobox — يتكيف ديناميكياً حسب نوع المقال) */}
+          {!focusedReading && (
           <aside
-            aria-label="صندوق المعلومات"
-            className="w-full md:w-[300px] shrink-0 infobox rounded-xs overflow-hidden"
+            aria-label={isEn ? 'Article infobox' : 'صندوق المعلومات'}
+            className="w-full lg:w-[295px] shrink-0 infobox rounded-xs overflow-hidden"
           >
             <div className="bg-[#dce6f2] text-[#202122] font-bold text-center py-1.5 px-3 text-xs border-b border-[#a2a9b1] flex items-center justify-center gap-1.5">
               {articleType === 'person' ? (
                 <>
                   <User className="w-3.5 h-3.5 text-[#2a4b8d]" aria-hidden="true" />
-                  <span>بطاقة بيانات الشخصية</span>
+                  <span>{isEn ? 'Biographical Infobox' : 'بطاقة بيانات الشخصية'}</span>
                 </>
               ) : articleType === 'place' ? (
                 <>
                   <MapPin className="w-3.5 h-3.5 text-[#14866d]" aria-hidden="true" />
-                  <span>بطاقة البيانات الجغرافية</span>
+                  <span>{isEn ? 'Geographic Infobox' : 'بطاقة البيانات الجغرافية'}</span>
                 </>
               ) : (
-                <span>بطاقة البيانات الموسوعية</span>
+                <span>{isEn ? 'Encyclopedic Infobox' : 'بطاقة البيانات الموسوعية'}</span>
               )}
             </div>
 
@@ -820,20 +1884,20 @@ export function ArticleView({
               <PortraitMedallion
                 articleId={article.id}
                 initials={article.initials}
-                name={article.name}
+                name={displayTitle}
                 tone={article.accentTone}
                 imageUrl={article.imageUrl}
                 size="lg"
               />
               <span className="text-[11px] leading-snug text-[#54595d] mt-2 text-center">
-                {article.imageCaption || article.subtitle}
+                {isEn ? displaySubtitle : article.imageCaption || article.subtitle}
               </span>
             </div>
 
             <table className="w-full border-collapse">
               <tbody>
                 <tr>
-                  <th>البوابة</th>
+                  <th>{isEn ? 'Portal' : 'البوابة'}</th>
                   <td>
                     <a
                       href={portalHref}
@@ -843,9 +1907,9 @@ export function ArticleView({
                           onSelectPortal(article.portal);
                         }
                       }}
-                      className="text-[#3366cc] hover:underline text-right"
+                      className="text-[#3366cc] hover:underline"
                     >
-                      {article.portal}
+                      {translatePortalLabel(article.portal, lang)}
                     </a>
                   </td>
                 </tr>
@@ -853,87 +1917,119 @@ export function ArticleView({
                 {articleType === 'person' && (
                   <>
                     <tr>
-                      <th>نوع المقال</th>
-                      <td>شخصية وعلم</td>
+                      <th>{isEn ? 'Type' : 'نوع المقال'}</th>
+                      <td>{isEn ? 'Personality & Biography' : 'شخصية وعلم'}</td>
                     </tr>
-                    {article.subtitle && (
+                    {displaySubtitle && (
                       <tr>
-                        <th>الصفة / اللقب</th>
-                        <td>{article.subtitle}</td>
+                        <th>{isEn ? 'Title / Role' : 'الصفة / اللقب'}</th>
+                        <td>{displaySubtitle}</td>
                       </tr>
                     )}
                     {article.birthDate?.trim() && (
                       <tr>
-                        <th>الميلاد</th>
+                        <th>{isEn ? 'Born' : 'الميلاد'}</th>
                         <td className="font-mono-tabular">{article.birthDate}</td>
                       </tr>
                     )}
                     {article.deathDate?.trim() && (
                       <tr>
-                        <th>الوفاة</th>
+                        <th>{isEn ? 'Died' : 'الوفاة'}</th>
                         <td className="font-mono-tabular">{article.deathDate}</td>
                       </tr>
                     )}
                     {personLifespanFallback && personLifespanFallback !== 'غير محدد' && (
                       <tr>
-                        <th>الميلاد والوفاة</th>
+                        <th>{isEn ? 'Lifespan' : 'الميلاد والوفاة'}</th>
                         <td className="font-mono-tabular">{personLifespanFallback}</td>
                       </tr>
                     )}
-                    {article.birthplace?.trim() && article.birthplace !== 'غير محدد' && (
-                      <tr>
-                        <th>مكان الميلاد والنشأة</th>
-                        <td>{article.birthplace}</td>
-                      </tr>
-                    )}
+                    {(isEn ? localized.birthplace : article.birthplace)?.trim() &&
+                      article.birthplace !== 'غير محدد' && (
+                        <tr>
+                          <th>{isEn ? 'Birthplace' : 'مكان الميلاد والنشأة'}</th>
+                          <td>
+                            <CitationText
+                              text={isEn ? localized.birthplace : article.birthplace}
+                              compact
+                              existingTitles={existingTitles}
+                              autoLinkIndex={autoLinkIndex}
+                              currentArticleTitle={article.name}
+                              onWikiLinkClick={onWikiLinkClick}
+                              resolveWikiLinkHref={resolveWikiLinkHref}
+                              resolveWikiLinkPreview={resolveWikiLinkPreview}
+                            />
+                          </td>
+                        </tr>
+                      )}
                     {article.clanAffiliation?.trim() && (
                       <tr>
-                        <th>الانتماء العشائري</th>
+                        <th>{isEn ? 'Tribal Affiliation' : 'الانتماء العشائري'}</th>
                         <td>
                           <CitationText
                             text={article.clanAffiliation}
                             compact
                             existingTitles={existingTitles}
+                            autoLinkIndex={autoLinkIndex}
+                            currentArticleTitle={article.name}
                             onWikiLinkClick={onWikiLinkClick}
                             resolveWikiLinkHref={resolveWikiLinkHref}
+                            resolveWikiLinkPreview={resolveWikiLinkPreview}
                           />
                         </td>
                       </tr>
                     )}
                     <tr>
-                      <th>المجال / التخصص</th>
-                      <td>{article.field}</td>
+                      <th>{isEn ? 'Field' : 'المجال / التخصص'}</th>
+                      <td>
+                        <CitationText
+                          text={displayField}
+                          compact
+                          existingTitles={existingTitles}
+                          autoLinkIndex={autoLinkIndex}
+                          currentArticleTitle={article.name}
+                          onWikiLinkClick={onWikiLinkClick}
+                          resolveWikiLinkHref={resolveWikiLinkHref}
+                          resolveWikiLinkPreview={resolveWikiLinkPreview}
+                        />
+                      </td>
                     </tr>
                     {article.activeYears?.trim() && (
                       <tr>
-                        <th>سنوات النشاط</th>
+                        <th>{isEn ? 'Active Years' : 'سنوات النشاط'}</th>
                         <td className="font-mono-tabular">{article.activeYears}</td>
                       </tr>
                     )}
                     {article.notableWorks?.trim() && (
                       <tr>
-                        <th>أبرز الأعمال والمناصب</th>
+                        <th>{isEn ? 'Notable Works' : 'أبرز الأعمال والمناصب'}</th>
                         <td>
                           <CitationText
                             text={article.notableWorks}
                             compact
                             existingTitles={existingTitles}
+                            autoLinkIndex={autoLinkIndex}
+                            currentArticleTitle={article.name}
                             onWikiLinkClick={onWikiLinkClick}
                             resolveWikiLinkHref={resolveWikiLinkHref}
+                            resolveWikiLinkPreview={resolveWikiLinkPreview}
                           />
                         </td>
                       </tr>
                     )}
                     {extraPersonRows.map((row, idx) => (
                       <tr key={`extra-person-${idx}`}>
-                        <th>{row.label}</th>
+                        <th>{translateInfoboxLabel(row.label, lang)}</th>
                         <td>
                           <CitationText
                             text={row.value}
                             compact
                             existingTitles={existingTitles}
+                            autoLinkIndex={autoLinkIndex}
+                            currentArticleTitle={article.name}
                             onWikiLinkClick={onWikiLinkClick}
                             resolveWikiLinkHref={resolveWikiLinkHref}
+                            resolveWikiLinkPreview={resolveWikiLinkPreview}
                           />
                         </td>
                       </tr>
@@ -944,91 +2040,140 @@ export function ArticleView({
                 {articleType === 'place' && (
                   <>
                     <tr>
-                      <th>نوع المقال</th>
-                      <td>منطقة جغرافية</td>
+                      <th>{isEn ? 'Type' : 'نوع المقال'}</th>
+                      <td>{isEn ? 'Historic Place / Region' : 'منطقة جغرافية'}</td>
                     </tr>
-                    {article.subtitle && (
+                    {displaySubtitle && (
                       <tr>
-                        <th>الصفة الجغرافية</th>
-                        <td>{article.subtitle}</td>
+                        <th>{isEn ? 'Classification' : 'الصفة الجغرافية'}</th>
+                        <td>{displaySubtitle}</td>
                       </tr>
                     )}
                     {(article.geographicLocation?.trim() || article.birthplace?.trim()) && (
                       <tr>
-                        <th>الموقع الجغرافي</th>
-                        <td>{article.geographicLocation?.trim() || article.birthplace}</td>
+                        <th>{isEn ? 'Location' : 'الموقع الجغرافي'}</th>
+                        <td>
+                          <CitationText
+                            text={
+                              isEn && localized.birthplace
+                                ? localized.birthplace
+                                : article.geographicLocation?.trim() || article.birthplace
+                            }
+                            compact
+                            existingTitles={existingTitles}
+                            autoLinkIndex={autoLinkIndex}
+                            currentArticleTitle={article.name}
+                            onWikiLinkClick={onWikiLinkClick}
+                            resolveWikiLinkHref={resolveWikiLinkHref}
+                            resolveWikiLinkPreview={resolveWikiLinkPreview}
+                          />
+                        </td>
                       </tr>
                     )}
                     {article.administrativeRegion?.trim() && (
                       <tr>
-                        <th>المحافظة / الإقليم</th>
-                        <td>{article.administrativeRegion}</td>
+                        <th>{isEn ? 'Region / Province' : 'المحافظة / الإقليم'}</th>
+                        <td>
+                          <CitationText
+                            text={article.administrativeRegion}
+                            compact
+                            existingTitles={existingTitles}
+                            autoLinkIndex={autoLinkIndex}
+                            currentArticleTitle={article.name}
+                            onWikiLinkClick={onWikiLinkClick}
+                            resolveWikiLinkHref={resolveWikiLinkHref}
+                            resolveWikiLinkPreview={resolveWikiLinkPreview}
+                          />
+                        </td>
                       </tr>
                     )}
-                    {article.coordinates?.trim() && (
+                    {placeGeoProfile?.historicalAdminDivision && (
                       <tr>
-                        <th>الإحداثيات الجغرافية</th>
+                        <th>{isEn ? 'Historical Division' : 'التقسيم الإداري التاريخي'}</th>
+                        <td>
+                          {translateAdminDivision(placeGeoProfile.historicalAdminDivision, lang)}
+                        </td>
+                      </tr>
+                    )}
+                    {placeGeoProfile?.historicalEra && (
+                      <tr>
+                        <th>{isEn ? 'Historical Era' : 'الحقبة الزمنية'}</th>
+                        <td>{translateHistoricalEra(placeGeoProfile.historicalEra, lang)}</td>
+                      </tr>
+                    )}
+                    {(article.coordinates?.trim() || placeGeoProfile?.coordinatesText) && (
+                      <tr>
+                        <th>{isEn ? 'Coordinates' : 'الإحداثيات الجغرافية'}</th>
                         <td>
                           <span dir="ltr" className="font-mono-tabular inline-block">
-                            {article.coordinates}
+                            {article.coordinates?.trim() || placeGeoProfile?.coordinatesText}
                           </span>
                         </td>
                       </tr>
                     )}
                     {article.populationEstimate?.trim() && (
                       <tr>
-                        <th>التقدير السكاني</th>
+                        <th>{isEn ? 'Population Est.' : 'التقدير السكاني'}</th>
                         <td>{article.populationEstimate}</td>
                       </tr>
                     )}
                     <tr>
-                      <th>التصنيف الجغرافي</th>
-                      <td>{article.field}</td>
+                      <th>{isEn ? 'Category' : 'التصنيف الجغرافي'}</th>
+                      <td>{displayField}</td>
                     </tr>
                     {article.activeYears?.trim() && (
                       <tr>
-                        <th>الامتداد التاريخي</th>
+                        <th>{isEn ? 'Historical Span' : 'الامتداد التاريخي'}</th>
                         <td className="font-mono-tabular">{article.activeYears}</td>
                       </tr>
                     )}
                     {article.notableWorks?.trim() && (
                       <tr>
-                        <th>أبرز المعالم</th>
+                        <th>{isEn ? 'Key Landmarks' : 'أبرز المعالم'}</th>
                         <td>
                           <CitationText
                             text={article.notableWorks}
                             compact
                             existingTitles={existingTitles}
+                            autoLinkIndex={autoLinkIndex}
+                            currentArticleTitle={article.name}
                             onWikiLinkClick={onWikiLinkClick}
                             resolveWikiLinkHref={resolveWikiLinkHref}
+                            resolveWikiLinkPreview={resolveWikiLinkPreview}
                           />
                         </td>
                       </tr>
                     )}
                     {article.relatedClans?.trim() && (
                       <tr>
-                        <th>العشائر والأعلام المرتبطة</th>
+                        <th>{isEn ? 'Associated Clans' : 'العشائر والأعلام المرتبطة'}</th>
                         <td>
                           <CitationText
                             text={article.relatedClans}
                             compact
                             existingTitles={existingTitles}
+                            autoLinkIndex={autoLinkIndex}
+                            currentArticleTitle={article.name}
                             onWikiLinkClick={onWikiLinkClick}
                             resolveWikiLinkHref={resolveWikiLinkHref}
+                            resolveWikiLinkPreview={resolveWikiLinkPreview}
                           />
                         </td>
                       </tr>
                     )}
                     {extraPlaceRows.map((row, idx) => (
                       <tr key={`extra-place-${idx}`}>
-                        <th>{row.label}</th>
+                        <th>{translateInfoboxLabel(row.label, lang)}</th>
                         <td>
                           <CitationText
                             text={row.value}
                             compact
                             existingTitles={existingTitles}
+                            autoLinkIndex={autoLinkIndex}
+                            currentArticleTitle={article.name}
                             onWikiLinkClick={onWikiLinkClick}
                             resolveWikiLinkHref={resolveWikiLinkHref}
+                            resolveWikiLinkPreview={resolveWikiLinkPreview}
                           />
                         </td>
                       </tr>
@@ -1040,14 +2185,17 @@ export function ArticleView({
                   (article.infoboxRows && article.infoboxRows.length > 0 ? (
                     article.infoboxRows.map((row, idx) => (
                       <tr key={idx}>
-                        <th>{row.label}</th>
+                        <th>{translateInfoboxLabel(row.label, lang)}</th>
                         <td>
                           <CitationText
                             text={row.value}
                             compact
                             existingTitles={existingTitles}
+                            autoLinkIndex={autoLinkIndex}
+                            currentArticleTitle={article.name}
                             onWikiLinkClick={onWikiLinkClick}
                             resolveWikiLinkHref={resolveWikiLinkHref}
+                            resolveWikiLinkPreview={resolveWikiLinkPreview}
                           />
                         </td>
                       </tr>
@@ -1055,28 +2203,36 @@ export function ArticleView({
                   ) : (
                     <>
                       <tr>
-                        <th>الوصف / الصفة</th>
-                        <td>{article.subtitle}</td>
+                        <th>{isEn ? 'Overview' : 'الوصف / الصفة'}</th>
+                        <td>{displaySubtitle}</td>
                       </tr>
                       {article.historicalEra?.trim() && (
                         <tr>
-                          <th>الحقبة التاريخية</th>
-                          <td>{article.historicalEra}</td>
+                          <th>{isEn ? 'Historical Era' : 'الحقبة التاريخية'}</th>
+                          <td>{translateHistoricalEra(article.historicalEra, lang)}</td>
+                        </tr>
+                      )}
+                      {article.historicalAdminDivision?.trim() && (
+                        <tr>
+                          <th>{isEn ? 'Historical Division' : 'التقسيم الإداري التاريخي'}</th>
+                          <td>
+                            {translateAdminDivision(article.historicalAdminDivision, lang)}
+                          </td>
                         </tr>
                       )}
                       <tr>
-                        <th>المجال</th>
-                        <td>{article.field}</td>
+                        <th>{isEn ? 'Field' : 'المجال'}</th>
+                        <td>{displayField}</td>
                       </tr>
                       {article.activeYears?.trim() && (
                         <tr>
-                          <th>سنوات الامتداد</th>
+                          <th>{isEn ? 'Timeframe' : 'سنوات الامتداد'}</th>
                           <td className="font-mono-tabular">{article.activeYears}</td>
                         </tr>
                       )}
                       {article.notableWorks?.trim() && (
                         <tr>
-                          <th>أبرز المعالم / الأعمال</th>
+                          <th>{isEn ? 'Key Highlights' : 'أبرز المعالم / الأعمال'}</th>
                           <td>{article.notableWorks}</td>
                         </tr>
                       )}
@@ -1084,145 +2240,64 @@ export function ArticleView({
                   ))}
               </tbody>
             </table>
+
+            {placeGeoProfile && (
+              <div className="p-2 border-t border-[#c8ccd1] bg-white">
+                <SitePlacesMap
+                  compact
+                  places={[placeGeoProfile]}
+                  selectedArticleId={article.id}
+                  highlightedDivision={placeGeoProfile.historicalAdminDivision}
+                  title={isEn ? 'Location on Encyclopedia Atlas' : 'موقع المكان على خريطة الموسوعة'}
+                  subtitle={`${translateHistoricalEra(placeGeoProfile.historicalEra, lang)} · ${translateAdminDivision(placeGeoProfile.historicalAdminDivision, lang)}`}
+                  onOpenFullAtlas={onOpenPlaceOnMap}
+                />
+              </div>
+            )}
           </aside>
+          )}
 
           {/* النص الموسوعي الرئيسي بتدرج خطوط وتباعد Vector 2022 */}
-          <article className="main-article-body flex-1 min-w-0 max-w-[80ch] text-[#202122] space-y-6">
-            <section id="sec-intro" className="scroll-mt-20">
+          <article
+            className={`main-article-body flex-1 min-w-0 text-[#202122] space-y-6 ${readerFontClass} ${
+              focusedReading ? 'w-full max-w-[74ch] mx-auto leading-[1.95]' : 'max-w-[80ch]'
+            }`}
+          >
+            <section
+              id="sec-intro"
+              dir={isEn && showArabicOriginal ? 'rtl' : undefined}
+              className="scroll-mt-20"
+            >
               <CitationText
-                text={article.summary}
+                text={displaySummary}
                 onCitationClick={handleCitationClick}
                 existingTitles={existingTitles}
+                autoLinkIndex={autoLinkIndex}
+                currentArticleTitle={article.name}
                 onWikiLinkClick={onWikiLinkClick}
                 resolveWikiLinkHref={resolveWikiLinkHref}
+                resolveWikiLinkPreview={resolveWikiLinkPreview}
               />
             </section>
 
-            {/* فهرس المحتويات التلقائي للمقالات الطويلة ذات الأقسام (Table of Contents — طراز ويكيبيديا) */}
-            {toc.shouldShowInlineToc && (
-              <nav
-                aria-label="فهرس المحتويات"
-                className="w-full sm:max-w-[440px] bg-[#f8f9fa] border border-[#a2a9b1] rounded-xs text-[13px]"
-              >
-                <div className="flex items-center justify-between gap-3 px-3.5 py-2 border-b border-[#eaecf0]">
-                  <div className="flex items-center gap-2 text-[#202122] font-bold">
-                    <List className="w-3.5 h-3.5 text-[#54595d]" aria-hidden="true" />
-                    <span>فهرس المحتويات</span>
-                    <span className="text-[11px] font-normal text-[#54595d] font-mono-tabular">
-                      · {toc.items.length}{' '}
-                      {toc.items.length === 1 ? 'قسم' : toc.items.length <= 10 ? 'أقسام' : 'قسماً'}
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsTocCollapsed((prev) => !prev)}
-                    aria-expanded={!isTocCollapsed}
-                    className="text-[11px] text-[#3366cc] hover:underline font-medium cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    [{isTocCollapsed ? 'إظهار' : 'إخفاء'}]
-                  </button>
-                </div>
-
-                {!isTocCollapsed && (
-                  <ol className="px-3.5 py-2.5 space-y-1.5">
-                    {toc.items.map((item) => {
-                      const isActive = activeTocId === item.id;
-                      return (
-                        <li key={item.id} className="space-y-1">
-                          <a
-                            href={`#${item.id}`}
-                            aria-current={isActive ? 'location' : undefined}
-                            onClick={(e) => {
-                              if (shouldHandleClientNavigation(e)) {
-                                e.preventDefault();
-                                handleJumpToSection(item.id);
-                              }
-                            }}
-                            className={`flex items-baseline gap-2 py-0.5 rounded-xs transition-colors hover:underline ${
-                              isActive
-                                ? 'text-[#202122] font-bold'
-                                : 'text-[#3366cc] hover:text-[#2a4b8d]'
-                            }`}
-                          >
-                            <span className="font-mono-tabular text-[11px] text-[#54595d] shrink-0">
-                              {item.number}
-                            </span>
-                            <span className="leading-snug">{item.title}</span>
-                          </a>
-
-                          {item.children.length > 0 && (
-                            <ol className="pr-5 space-y-1">
-                              {item.children.map((sub) => {
-                                const isSubActive = activeTocId === sub.id;
-                                return (
-                                  <li
-                                    key={sub.id}
-                                    className={sub.level === 4 ? 'pr-4' : ''}
-                                  >
-                                    <a
-                                      href={`#${sub.id}`}
-                                      aria-current={isSubActive ? 'location' : undefined}
-                                      onClick={(e) => {
-                                        if (shouldHandleClientNavigation(e)) {
-                                          e.preventDefault();
-                                          handleJumpToSection(sub.id);
-                                        }
-                                      }}
-                                      className={`flex items-baseline gap-2 py-0.5 text-[12px] rounded-xs transition-colors hover:underline ${
-                                        isSubActive
-                                          ? 'text-[#202122] font-bold'
-                                          : 'text-[#3366cc] hover:text-[#2a4b8d]'
-                                      }`}
-                                    >
-                                      <span className="font-mono-tabular text-[11px] text-[#54595d] shrink-0">
-                                        {sub.number}
-                                      </span>
-                                      <span className="leading-snug">{sub.title}</span>
-                                    </a>
-                                  </li>
-                                );
-                              })}
-                            </ol>
-                          )}
-                        </li>
-                      );
-                    })}
-
-                    <li>
-                      <a
-                        href={`#${toc.referencesItem.id}`}
-                        aria-current={
-                          activeTocId === toc.referencesItem.id ? 'location' : undefined
-                        }
-                        onClick={(e) => {
-                          if (shouldHandleClientNavigation(e)) {
-                            e.preventDefault();
-                            handleJumpToSection(toc.referencesItem.id);
-                          }
-                        }}
-                        className={`flex items-baseline gap-2 py-0.5 rounded-xs transition-colors hover:underline ${
-                          activeTocId === toc.referencesItem.id
-                            ? 'text-[#202122] font-bold'
-                            : 'text-[#3366cc] hover:text-[#2a4b8d]'
-                        }`}
-                      >
-                        <span className="font-mono-tabular text-[11px] text-[#54595d] shrink-0">
-                          {toc.referencesItem.number}
-                        </span>
-                        <span className="leading-snug">{toc.referencesItem.title}</span>
-                      </a>
-                    </li>
-                  </ol>
-                )}
-              </nav>
+            {sectionsAreArabicInEnMode && displaySections.length > 0 && (
+              <div className="px-3.5 py-2.5 bg-[#f8f9fa] border border-[#c8ccd1] rounded-xs text-xs text-[#54595d] flex items-start gap-2">
+                <Languages className="w-4 h-4 text-[#3366cc] shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  {showArabicOriginal
+                    ? 'Viewing the original Arabic archival text of this entry. Use the toolbar above to return to the English edition.'
+                    : 'An English summary and infobox are provided above; the detailed archival sections below are preserved in their original Arabic text pending full bilingual translation.'}
+                </span>
+              </div>
             )}
 
-            {article.sections.map((section, idx) => {
+            {displaySections.map((section, idx) => {
               const sectionAnchorId = toc.sectionAnchorByIndex[idx] ?? section.id;
               return (
                 <section
                   key={`${sectionAnchorId}-${idx}`}
                   id={sectionAnchorId}
+                  dir={sectionsAreArabicInEnMode ? 'rtl' : undefined}
                   className="scroll-mt-24 pt-1 space-y-3"
                 >
                   <div className="group flex items-baseline justify-between gap-2 border-b border-[#a2a9b1]/60 pb-1">
@@ -1236,8 +2311,14 @@ export function ArticleView({
                             handleJumpToSection(sectionAnchorId, true);
                           }
                         }}
-                        aria-label={`نسخ الرابط المباشر لقسم ${section.title}`}
-                        title="نسخ الرابط المباشر لهذا القسم"
+                        aria-label={
+                          isEn
+                            ? `Copy direct link to section ${section.title}`
+                            : `نسخ الرابط المباشر لقسم ${section.title}`
+                        }
+                        title={
+                          isEn ? 'Copy direct link to this section' : 'نسخ الرابط المباشر لهذا القسم'
+                        }
                         className="text-sm font-mono-tabular font-normal text-[#a2a9b1] opacity-0 group-hover:opacity-100 focus:opacity-100 hover:text-[#3366cc] transition-opacity select-none"
                       >
                         #
@@ -1245,7 +2326,7 @@ export function ArticleView({
                     </h2>
                     {copiedAnchorId === sectionAnchorId && (
                       <span className="text-[11px] text-[#14866d] font-medium shrink-0">
-                        تم نسخ رابط القسم
+                        {isEn ? 'Section link copied' : 'تم نسخ رابط القسم'}
                       </span>
                     )}
                   </div>
@@ -1253,8 +2334,11 @@ export function ArticleView({
                     text={section.content}
                     onCitationClick={handleCitationClick}
                     existingTitles={existingTitles}
+                    autoLinkIndex={autoLinkIndex}
+                    currentArticleTitle={article.name}
                     onWikiLinkClick={onWikiLinkClick}
                     resolveWikiLinkHref={resolveWikiLinkHref}
+                    resolveWikiLinkPreview={resolveWikiLinkPreview}
                     sectionAnchorId={sectionAnchorId}
                     onSubheadingAnchorClick={(subId) => handleJumpToSection(subId, true)}
                   />
@@ -1266,19 +2350,27 @@ export function ArticleView({
             <section id="sec-references" className="scroll-mt-24 pt-2 space-y-3.5">
               <div className="flex items-baseline justify-between border-b border-[#a2a9b1]/60 pb-1">
                 <h2 className="wiki-title text-[22px] sm:text-[25px] leading-[1.35] font-bold text-[#202122]">
-                  المراجع والمصادر
+                  {isEn ? 'References & Sources' : 'المراجع والمصادر'}
                 </h2>
                 {article.references.length > 0 && (
                   <span className="text-[11px] font-mono-tabular text-[#54595d]">
                     {article.references.length}{' '}
-                    {article.references.length === 1 ? 'مصدر موثق' : 'مصادر موثقة'}
+                    {isEn
+                      ? article.references.length === 1
+                        ? 'verified source'
+                        : 'verified sources'
+                      : article.references.length === 1
+                        ? 'مصدر موثق'
+                        : 'مصادر موثقة'}
                   </span>
                 )}
               </div>
 
               {article.references.length === 0 ? (
                 <p className="text-xs text-[#54595d] py-2">
-                  لا توجد مراجع مسجلة لهذه المقالة بعد.
+                  {isEn
+                    ? 'No references have been recorded for this article yet.'
+                    : 'لا توجد مراجع مسجلة لهذه المقالة بعد.'}
                 </p>
               ) : (
                 <ol
@@ -1292,7 +2384,7 @@ export function ArticleView({
                       id={`ref-${refItem.id}`}
                       className={`break-inside-avoid scroll-mt-24 flex items-start gap-2 px-2.5 py-1.5 rounded-xs transition-colors ${
                         highlightedRef === refItem.id
-                          ? 'bg-[#eaf3ff] border-r-2 border-[#3366cc]'
+                          ? `bg-[#eaf3ff] ${isRtl ? 'border-r-2' : 'border-l-2'} border-[#3366cc]`
                           : 'hover:bg-[#f8f9fa]'
                       }`}
                     >
@@ -1309,7 +2401,9 @@ export function ArticleView({
             {/* شريط التصنيفات الرئيسية والفرعية أسفل المقالة (Wikipedia catlinks — روابط قابلة للفهرسة) */}
             <div className="mt-8 px-3.5 py-2.5 bg-[#f8f9fa] border border-[#a2a9b1] rounded-xs text-xs space-y-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-bold text-[#202122]">التصنيفات الرئيسية:</span>
+                <span className="font-bold text-[#202122]">
+                  {isEn ? 'Categories:' : 'التصنيفات الرئيسية:'}
+                </span>
                 {article.categories.map((cat, idx) => (
                   <React.Fragment key={cat}>
                     <a
@@ -1322,7 +2416,7 @@ export function ArticleView({
                       }}
                       className="text-[#3366cc] hover:underline"
                     >
-                      {cat}
+                      {translateCategory(cat, lang)}
                     </a>
                     {idx < article.categories.length - 1 && (
                       <span className="text-[#a2a9b1]" aria-hidden="true">
@@ -1335,7 +2429,9 @@ export function ArticleView({
 
               {effectiveSubcategories.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 border-t border-[#eaecf0] pt-2">
-                  <span className="font-bold text-[#14866d]">التصنيفات الفرعية:</span>
+                  <span className="font-bold text-[#14866d]">
+                    {isEn ? 'Subcategories:' : 'التصنيفات الفرعية:'}
+                  </span>
                   {effectiveSubcategories.map((sub, idx) => (
                     <React.Fragment key={sub}>
                       <a
@@ -1348,7 +2444,7 @@ export function ArticleView({
                         }}
                         className="text-[#14866d] hover:underline"
                       >
-                        {sub}
+                        {translateSubcategory(sub, lang)}
                       </a>
                       {idx < effectiveSubcategories.length - 1 && (
                         <span className="text-[#a2a9b1]" aria-hidden="true">
@@ -1359,10 +2455,106 @@ export function ArticleView({
                   ))}
                 </div>
               )}
+
+              {articleRedLinks.length > 0 && onWikiLinkClick && (
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-[#eaecf0] pt-2">
+                  <span
+                    className="font-bold text-[#ba0000] dark:text-[#f87171]"
+                    title={
+                      isEn
+                        ? 'Referenced topics awaiting dedicated articles — click any red link to start drafting'
+                        : 'مصطلحات وكيانات مكررة غير منشأة بعد — انقر على أي رابط أحمر لكتابة مقالته'
+                    }
+                  >
+                    {isEn
+                      ? `Requested Articles (${articleRedLinks.length}):`
+                      : `صفحات مطلوبة للكتابة (${articleRedLinks.length}):`}
+                  </span>
+                  {(showAllRedLinks ? articleRedLinks : articleRedLinks.slice(0, 18)).map(
+                    (redTitle, idx, arr) => (
+                      <React.Fragment key={redTitle}>
+                        <button
+                          type="button"
+                          onClick={() => onWikiLinkClick(redTitle)}
+                          title={
+                            isEn
+                              ? `"${redTitle}" — page does not exist yet (click to create)`
+                              : `«${redTitle}» — صفحة غير موجودة بعد (انقر لإنشائها)`
+                          }
+                          className="wiki-redlink text-[#ba0000] hover:text-[#8f0000] hover:underline cursor-pointer bg-transparent border-0 p-0"
+                        >
+                          {redTitle}
+                        </button>
+                        {idx < arr.length - 1 && (
+                          <span className="text-[#a2a9b1]" aria-hidden="true">
+                            |
+                          </span>
+                        )}
+                      </React.Fragment>
+                    )
+                  )}
+                  {articleRedLinks.length > 18 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowAllRedLinks((prev) => !prev)}
+                      className="text-[12px] text-[#3366cc] hover:underline font-medium mx-1 cursor-pointer bg-transparent border-0 p-0"
+                    >
+                      {showAllRedLinks
+                        ? isEn
+                          ? 'Show less'
+                          : 'عرض أقل'
+                        : isEn
+                          ? `Show all (+${articleRedLinks.length - 18})`
+                          : `عرض الكل (+${articleRedLinks.length - 18})`}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
+
+            {focusedReading && (
+              <div className="pt-4 border-t border-[#eaecf0] dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 wiki-no-print">
+                <span className="text-xs text-[#54595d] dark:text-slate-400">
+                  {isEn
+                    ? 'End of article · Focused Reading Mode'
+                    : 'نهاية المقالة · وضع القراءة المركزة'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFocusedReading(false)}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xs border border-[#3366cc] bg-[#eaf3ff] hover:bg-[#dcebff] dark:bg-slate-800 dark:hover:bg-slate-700 dark:border-sky-500/60 text-[#1d4ed8] dark:text-sky-300 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap"
+                >
+                  <Minimize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>
+                    {isEn
+                      ? 'Exit Focus Mode & Show Full Layout'
+                      : 'إنهاء القراءة المركزة وإظهار القوائم'}
+                  </span>
+                </button>
+              </div>
+            )}
           </article>
           </div>
+          </div>
+
+          {/* مكون Recharts المرئي لعدد المشاهدات اليومية للمقالة خلال آخر 7 أيام — حصرياً في لوحة التحكم */}
+          {!focusedReading && showViewsChart && (
+            <ArticleViewsChart
+              articleId={article.id}
+              articleName={article.name}
+              metric={articleMetric}
+            />
+          )}
         </div>
+      )}
+
+      {/* 1.5 تبويب المصادر والمراجع الموثقة */}
+      {activeTab === 'sources' && (
+        <SourcesTab
+          article={article}
+          onOpenEdit={() => onTabChange('edit')}
+          onBackToRead={() => onTabChange('read')}
+        />
       )}
 
       {/* 2. تبويب اقتراح التعديل */}
@@ -1389,6 +2581,7 @@ export function ArticleView({
           activeMemberName={activeMemberName}
           onApproveRevision={onApproveRevision}
           onRejectRevision={onRejectRevision}
+          onRollbackRevision={onRollbackRevision}
         />
       )}
 
@@ -1415,6 +2608,7 @@ export function ArticleView({
           isAdminSession={isAdminSession}
           settings={settings}
           canDeleteArticle={canDeleteArticle}
+          onOpenPlaceOnMap={onOpenPlaceOnMap}
           onSaveControls={(payload) =>
             onUpdatePageControls({ articleId: article.id, ...payload })
           }
@@ -1422,6 +2616,320 @@ export function ArticleView({
         />
       )}
     </div>
+  );
+}
+
+/* ---------------- تبويب المصادر والمراجع الموثقة ---------------- */
+function extractFirstSafeUrl(text: string): string | null {
+  const match = /(https?:\/\/[^\s<>"']+)/.exec(text);
+  if (!match) return null;
+  const cleaned = match[1].replace(/[.)،؛]+$/, '');
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function SourcesTab({
+  article,
+  onOpenEdit,
+  onBackToRead
+}: {
+  article: Article;
+  onOpenEdit: () => void;
+  onBackToRead: () => void;
+}) {
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'online' | 'print'>('all');
+  const [copiedRefId, setCopiedRefId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (copiedRefId === null) return;
+    const timer = window.setTimeout(() => setCopiedRefId(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copiedRefId]);
+
+  const citationCounts = useMemo(() => {
+    const counts = new Map<number, number>();
+    const fullText = [
+      article.summary,
+      ...article.sections.map((s) => `${s.title}\n${s.content}`)
+    ].join('\n');
+    const regex = /\[(\d+)\]/g;
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(fullText)) !== null) {
+      const id = Number(m[1]);
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    return counts;
+  }, [article.summary, article.sections]);
+
+  const enrichedReferences = useMemo(() => {
+    return article.references.map((ref) => {
+      const url = extractFirstSafeUrl(ref.text);
+      return {
+        ...ref,
+        url,
+        citationsInText: citationCounts.get(ref.id) ?? 0
+      };
+    });
+  }, [article.references, citationCounts]);
+
+  const onlineCount = useMemo(
+    () => enrichedReferences.filter((r) => Boolean(r.url)).length,
+    [enrichedReferences]
+  );
+  const printCount = enrichedReferences.length - onlineCount;
+  const totalInlineCitations = useMemo(
+    () => enrichedReferences.reduce((sum, r) => sum + r.citationsInText, 0),
+    [enrichedReferences]
+  );
+
+  const filteredReferences = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return enrichedReferences.filter((ref) => {
+      if (sourceFilter === 'online' && !ref.url) return false;
+      if (sourceFilter === 'print' && ref.url) return false;
+      if (q && !ref.text.toLowerCase().includes(q) && !String(ref.id).includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [enrichedReferences, sourceFilter, searchQuery]);
+
+  const handleCopyRef = async (refId: number, text: string) => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(`[${refId}] ${text}`);
+        setCopiedRefId(refId);
+      }
+    } catch {
+      setCopiedRefId(null);
+    }
+  };
+
+  return (
+    <section aria-label="قائمة المصادر والمراجع الموثقة" className="space-y-4 pt-1">
+      {/* ترويسة تبويب المصادر */}
+      <div className="bg-[#f8f9fa] border border-[#a2a9b1] rounded-xs p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <h2 className="wiki-title text-xl font-bold text-[#202122] flex items-center gap-2">
+            <BookMarked className="w-5 h-5 text-[#3366cc]" aria-hidden="true" />
+            <span>المصادر والمراجع الموثقة</span>
+          </h2>
+          <p className="text-xs text-[#54595d]">
+            قائمة منظمة بجميع المراجع التاريخية والوثائقية والروابط المعتمدة في مقالة «{article.name}».
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={onBackToRead}
+            className="px-3 py-1.5 bg-white hover:bg-[#eaf3ff] text-[#202122] border border-[#a2a9b1] text-xs font-semibold rounded cursor-pointer"
+          >
+            العودة إلى المقالة
+          </button>
+          <button
+            type="button"
+            onClick={onOpenEdit}
+            className="px-3 py-1.5 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs font-bold rounded inline-flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>اقترح إضافة مصدر</span>
+          </button>
+        </div>
+      </div>
+
+      {/* تنبيه في حال وسم المقالة بأنها بحاجة لمصادر إضافية */}
+      {article.needsSources && (
+        <div
+          role="note"
+          className="bg-[#fef2f2] border border-[#f2c2c2] rounded-xs px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5 text-xs">
+            <FileWarning className="w-4 h-4 text-[#b32424] shrink-0 mt-0.5" aria-hidden="true" />
+            <div className="space-y-0.5">
+              <div className="font-bold text-[#7a1616]">
+                هذه المقالة بحاجة إلى تدعيم إضافي بالمصادر الموثوقة
+              </div>
+              <p className="text-[#6b2121] leading-relaxed">
+                يمكن للباحثين والقرّاء المساهمة بإضافة كتب أو وثائق أرشيفية أو روابط أكاديمية معتمدة عبر تبويب «اقترح تعديلاً».
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenEdit}
+            className="px-3 py-1.5 bg-white hover:bg-red-100 text-[#9b1c1c] border border-[#f2c2c2] text-xs font-bold rounded shrink-0 self-start sm:self-center cursor-pointer"
+          >
+            إضافة مصادر الآن
+          </button>
+        </div>
+      )}
+
+      {/* بطاقات ملخص سريعة للمصادر */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+        <div className="bg-white border border-[#eaecf0] rounded-xs p-3">
+          <div className="text-[11px] text-[#54595d]">إجمالي المصادر</div>
+          <div className="font-mono-tabular text-xl font-bold text-[#202122] mt-0.5">
+            {enrichedReferences.length}
+          </div>
+        </div>
+        <div className="bg-white border border-[#eaecf0] rounded-xs p-3">
+          <div className="text-[11px] text-[#54595d]">الاستشهادات في النص</div>
+          <div className="font-mono-tabular text-xl font-bold text-[#3366cc] mt-0.5">
+            {totalInlineCitations}
+          </div>
+        </div>
+        <div className="bg-white border border-[#eaecf0] rounded-xs p-3">
+          <div className="text-[11px] text-[#54595d]">مطبوعات وأرشيف</div>
+          <div className="font-mono-tabular text-xl font-bold text-[#14866d] mt-0.5">
+            {printCount}
+          </div>
+        </div>
+        <div className="bg-white border border-[#eaecf0] rounded-xs p-3">
+          <div className="text-[11px] text-[#54595d]">مصادر بروابط إلكترونية</div>
+          <div className="font-mono-tabular text-xl font-bold text-[#202122] mt-0.5">
+            {onlineCount}
+          </div>
+        </div>
+      </div>
+
+      {/* شريط البحث والتصفية عند توفر مراجع */}
+      {enrichedReferences.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 bg-white border border-[#eaecf0] rounded-xs p-3">
+          <div className="relative flex-1 max-w-md">
+            <Search
+              className="w-3.5 h-3.5 text-[#54595d] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ابحث داخل المراجع والمصادر..."
+              className="w-full pr-8 pl-3 py-1.5 text-xs bg-[#f8f9fa] border border-[#c8ccd1] rounded focus:outline-none focus:border-[#3366cc]"
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            {(
+              [
+                { id: 'all', label: `الكل (${enrichedReferences.length})` },
+                { id: 'print', label: `مطبوعات وأرشيف (${printCount})` },
+                { id: 'online', label: `روابط إلكترونية (${onlineCount})` }
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setSourceFilter(opt.id)}
+                className={`px-2.5 py-1 rounded border transition cursor-pointer ${
+                  sourceFilter === opt.id
+                    ? 'bg-[#eaf3ff] border-[#3366cc] text-[#3366cc] font-bold'
+                    : 'bg-white border-[#c8ccd1] text-[#54595d] hover:bg-[#f8f9fa]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* قائمة المصادر الموثقة */}
+      {enrichedReferences.length === 0 ? (
+        <div className="bg-[#f8f9fa] border border-[#eaecf0] rounded-xs p-8 text-center space-y-2.5">
+          <BookMarked className="w-7 h-7 text-[#a2a9b1] mx-auto" aria-hidden="true" />
+          <div className="font-bold text-sm text-[#202122]">
+            لا توجد مصادر أو مراجع مسجلة لهذه المقالة بعد
+          </div>
+          <p className="text-xs text-[#54595d] max-w-md mx-auto leading-relaxed">
+            ساهم في رفع موثوقية هذه الصفحة عبر اقتراح كتب تاريخية أو دراسات أو روابط أرشيفية موثقة.
+          </p>
+          <button
+            type="button"
+            onClick={onOpenEdit}
+            className="px-4 py-1.5 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs font-bold rounded cursor-pointer"
+          >
+            + اقترح إضافة مراجع
+          </button>
+        </div>
+      ) : filteredReferences.length === 0 ? (
+        <div className="bg-[#f8f9fa] border border-[#eaecf0] rounded-xs p-6 text-center text-xs text-[#54595d]">
+          لا توجد مراجع مطابقة لعبارة البحث أو الفلتر المحدد.
+        </div>
+      ) : (
+        <ol className="bg-white border border-[#a2a9b1] rounded-xs divide-y divide-[#eaecf0]">
+          {filteredReferences.map((refItem) => (
+            <li
+              key={refItem.id}
+              className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 hover:bg-[#f8f9fa] transition-colors"
+            >
+              <div className="flex items-start gap-3 min-w-0 flex-1">
+                <span className="font-mono-tabular text-xs font-bold text-[#3366cc] bg-[#eaf3ff] border border-[#b7cff5] px-2 py-0.5 rounded-xs shrink-0 mt-0.5">
+                  [{refItem.id}]
+                </span>
+                <div className="space-y-1.5 min-w-0 flex-1">
+                  <div className="text-[13.5px] leading-[1.75] text-[#202122]">
+                    {renderReferenceText(refItem.text)}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-[#54595d]">
+                    <span className="font-medium">
+                      {refItem.url ? 'مصدر رقمي موثق' : 'مرجع مطبوع / أرشيفي'}
+                    </span>
+                    <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
+                    <span className="font-mono-tabular">
+                      {refItem.citationsInText > 0
+                        ? `مُستشهد به في النص (${refItem.citationsInText})`
+                        : 'مرجع عام للمقالة'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-start">
+                {refItem.url && (
+                  <a
+                    href={refItem.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 bg-white hover:bg-[#eaf3ff] text-[#3366cc] border border-[#c8ccd1] rounded text-[11px] font-semibold inline-flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    <span>زيارة المصدر</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={() => handleCopyRef(refItem.id, refItem.text)}
+                  className="px-2.5 py-1 bg-white hover:bg-[#f8f9fa] text-[#202122] border border-[#c8ccd1] rounded text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                  title="نسخ نص المرجع"
+                >
+                  {copiedRefId === refItem.id ? (
+                    <>
+                      <Check className="w-3 h-3 text-[#14866d]" aria-hidden="true" />
+                      <span className="text-[#14866d]">تم النسخ</span>
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-3 h-3 text-[#54595d]" aria-hidden="true" />
+                      <span>نسخ</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 
@@ -1500,8 +3008,14 @@ function ProposeEditForm({
   );
   const [relatedClans, setRelatedClans] = useState(article.relatedClans ?? '');
 
-  // حقل خاص بنوع «موضوع عام / عشيرة / حدث» فقط
+  // حقل الحقبة الزمنية والتقسيم الإداري التاريخي (للمواضيع العامة والأماكن)
   const [historicalEra, setHistoricalEra] = useState(article.historicalEra ?? '');
+  const [historicalAdminDivision, setHistoricalAdminDivision] = useState(
+    article.historicalAdminDivision ?? ''
+  );
+  const [infoboxRows, setInfoboxRows] = useState<InfoboxRow[]>(() =>
+    (article.infoboxRows ?? []).map((row) => ({ ...row }))
+  );
 
   const [imageUrl, setImageUrl] = useState(article.imageUrl ?? '');
   const [imageCaption, setImageCaption] = useState(article.imageCaption ?? '');
@@ -1606,6 +3120,10 @@ function ProposeEditForm({
             })
           : '';
 
+    const cleanedInfoboxRows = infoboxRows
+      .map((row) => ({ label: row.label.trim(), value: row.value.trim() }))
+      .filter((row) => row.label && row.value);
+
     onSubmit({
       articleId: article.id,
       author:
@@ -1625,16 +3143,36 @@ function ProposeEditForm({
         birthDeath: computedBirthDeath,
         birthplace: computedBirthplace,
         clanAffiliation: articleType === 'person' ? clanAffiliation.trim() : '',
-        geographicLocation: articleType === 'place' ? geographicLocation.trim() : '',
-        administrativeRegion: articleType === 'place' ? administrativeRegion.trim() : '',
-        coordinates: articleType === 'place' ? coordinates.trim() : '',
+        geographicLocation:
+          articleType === 'place' || portal === 'المدن والمعالم والأسواق'
+            ? geographicLocation.trim()
+            : '',
+        administrativeRegion:
+          articleType === 'place' || portal === 'المدن والمعالم والأسواق'
+            ? administrativeRegion.trim()
+            : '',
+        coordinates:
+          articleType === 'place' || portal === 'المدن والمعالم والأسواق'
+            ? coordinates.trim()
+            : '',
         populationEstimate: articleType === 'place' ? populationEstimate.trim() : '',
         relatedClans: articleType === 'place' ? relatedClans.trim() : '',
-        historicalEra: articleType === 'general' ? historicalEra.trim() : '',
+        historicalEra:
+          articleType === 'general' ||
+          articleType === 'place' ||
+          portal === 'المدن والمعالم والأسواق'
+            ? historicalEra.trim()
+            : '',
+        historicalAdminDivision:
+          articleType === 'place' || portal === 'المدن والمعالم والأسواق'
+            ? historicalAdminDivision.trim()
+            : '',
         notableWorks: notableWorks.trim(),
-        ...(articleType === 'general' && article.infoboxRows
-          ? { infoboxRows: article.infoboxRows }
-          : {}),
+        ...(cleanedInfoboxRows.length > 0
+          ? { infoboxRows: cleanedInfoboxRows }
+          : article.infoboxRows?.length
+            ? { infoboxRows: [] }
+            : {}),
         imageUrl: safeImgPreview,
         imageCaption: imageCaption.trim(),
         categories: cleanedCats.length > 0 ? cleanedCats : [field.trim()],
@@ -1666,7 +3204,7 @@ function ProposeEditForm({
 
   return (
     <div className="space-y-5">
-      <div className="bg-blue-50 border-r-4 border-[#3366cc] p-4 text-xs text-[#202122]">
+      <div className="bg-blue-50 border border-[#a7d7f9] rounded-xs p-4 text-xs text-[#202122]">
         <div className="font-bold text-sm text-[#3366cc] mb-1 flex items-center gap-1.5">
           <Info className="w-4 h-4" aria-hidden="true" />
           <span>آلية المساهمة تحت إشراف الأعضاء المعتمدين</span>
@@ -1801,6 +3339,116 @@ function ProposeEditForm({
                 className="w-full p-2 bg-white border border-[#a2a9b1] rounded focus:border-[#3366cc] focus:outline-none"
               />
             </div>
+          </div>
+
+          {settings.allowImageUrls && (
+            <div className="bg-[#f4f8ff] border border-[#b7cff5] rounded p-3.5 space-y-3">
+              <div className="font-bold text-[#202122] flex items-center gap-1.5">
+                <ImageIcon className="w-4 h-4 text-[#3366cc]" aria-hidden="true" />
+                <span>رابط الصورة الشخصية / التوثيقية (Image URL)</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
+                <div>
+                  <label htmlFor="edit-imageUrl" className="block font-semibold mb-1">
+                    رابط الصورة (Image URL)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      id="edit-imageUrl"
+                      type="text"
+                      inputMode="url"
+                      dir="ltr"
+                      value={imageUrl}
+                      onChange={(e) => {
+                        setImageUrl(e.target.value);
+                        if (error) setError('');
+                      }}
+                      placeholder="https://example.com/photo.jpg أو رابط Google Drive / Wikimedia"
+                      className={`flex-1 p-2 bg-white border rounded focus:outline-none ${
+                        imageUrl.trim() && !imageValidation.valid
+                          ? 'border-[#d33] focus:border-[#d33]'
+                          : 'border-[#a2a9b1] focus:border-[#3366cc]'
+                      }`}
+                    />
+                    {imageUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setImageUrl('')}
+                        className="px-2.5 py-2 bg-white hover:bg-gray-100 text-[#54595d] border border-[#a2a9b1] rounded cursor-pointer shrink-0"
+                        title="إزالة رابط الصورة"
+                      >
+                        مسح
+                      </button>
+                    )}
+                  </div>
+                  {imageUrl.trim() && !imageValidation.valid && (
+                    <p className="text-[11px] text-[#d33] mt-1">
+                      {imageValidation.error}
+                    </p>
+                  )}
+                  {imageValidation.valid && imageValidation.transformedNote && (
+                    <p className="text-[11px] text-[#3366cc] mt-1">
+                      {imageValidation.transformedNote}
+                    </p>
+                  )}
+                </div>
+                <div>
+                  <label htmlFor="edit-imageCaption" className="block font-semibold mb-1">
+                    وصف / تعليق الصورة
+                  </label>
+                  <input
+                    id="edit-imageCaption"
+                    type="text"
+                    value={imageCaption}
+                    onChange={(e) => setImageCaption(e.target.value)}
+                    placeholder="تعليق يظهر أسفل الصورة في صندوق المعلومات"
+                    className="w-full p-2 bg-white border border-[#a2a9b1] rounded focus:border-[#3366cc] focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              {safeImgPreview && (
+                <div className="flex items-center gap-3 bg-white border border-[#eaecf0] p-2.5 rounded">
+                  <div className="w-16 h-16 rounded border border-[#a2a9b1] bg-[#f8f9fa] overflow-hidden flex items-center justify-center shrink-0">
+                    <SmartExternalImage
+                      imageUrl={safeImgPreview}
+                      alt="معاينة الصورة"
+                      onStatusChange={setImgStatus}
+                      className="w-full h-full object-cover block"
+                      fallback={
+                        <ImageIcon className="w-6 h-6 text-[#a2a9b1]" aria-hidden="true" />
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1 min-w-0">
+                    {imgStatus === 'loaded' && (
+                      <span className="text-[11px] text-[#14866d] font-medium block">
+                        تم تحميل الصورة بنجاح وهي جاهزة للعرض في المقال.
+                      </span>
+                    )}
+                    {imgStatus === 'loading' && (
+                      <span className="text-[11px] text-[#54595d] font-medium block">
+                        جارٍ اختبار وتحميل معاينة الصورة من الرابط...
+                      </span>
+                    )}
+                    {imgStatus === 'error' && (
+                      <span className="text-[11px] text-[#ac6600] font-medium block leading-relaxed">
+                        تعذر عرض الصورة من هذا الرابط (قد يكون رابط صفحة ويب وليس رابط صورة مباشر، أو أن الموقع يمنع العرض الخارجي). انقر بالزر الأيمن على الصورة واختر «نسخ عنوان الصورة»، أو تأكد في Google Drive أن المشاركة متاحة لأي شخص لديه الرابط.
+                      </span>
+                    )}
+                    <div
+                      className="text-[10px] text-[#54595d] font-mono-tabular truncate"
+                      dir="ltr"
+                    >
+                      {safeImgPreview}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
 
             {/* حقول خاصة بالمقالات من نوع «شخصية» فقط */}
             {articleType === 'person' && (
@@ -1915,6 +3563,47 @@ function ProposeEditForm({
                   />
                 </div>
                 <div>
+                  <label htmlFor="edit-place-historicalEra" className="block font-semibold mb-1">
+                    الحقبة الزمنية التاريخية
+                  </label>
+                  <input
+                    id="edit-place-historicalEra"
+                    type="text"
+                    list="edit-place-era-options"
+                    value={historicalEra}
+                    onChange={(e) => setHistoricalEra(e.target.value)}
+                    placeholder="مثال: العهد العثماني والصفوي (1501 – 1918م)"
+                    className="w-full p-2 bg-white border border-[#a2a9b1] rounded focus:border-[#3366cc] focus:outline-none"
+                  />
+                  <datalist id="edit-place-era-options">
+                    {PLACE_HISTORICAL_ERAS.map((era) => (
+                      <option key={era} value={era} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
+                  <label
+                    htmlFor="edit-place-historicalAdminDivision"
+                    className="block font-semibold mb-1"
+                  >
+                    التقسيم الإداري التاريخي
+                  </label>
+                  <input
+                    id="edit-place-historicalAdminDivision"
+                    type="text"
+                    list="edit-place-division-options"
+                    value={historicalAdminDivision}
+                    onChange={(e) => setHistoricalAdminDivision(e.target.value)}
+                    placeholder="مثال: لواء ديالى (قضاء خانقين ومندلي)"
+                    className="w-full p-2 bg-white border border-[#a2a9b1] rounded focus:border-[#3366cc] focus:outline-none"
+                  />
+                  <datalist id="edit-place-division-options">
+                    {PLACE_HISTORICAL_ADMIN_DIVISIONS.map((div) => (
+                      <option key={div} value={div} />
+                    ))}
+                  </datalist>
+                </div>
+                <div>
                   <label htmlFor="edit-relatedClans" className="block font-semibold mb-1">
                     العشائر والأعلام المرتبطة
                   </label>
@@ -2027,108 +3716,70 @@ function ProposeEditForm({
             </div>
           </div>
 
-          {settings.allowImageUrls && (
-            <div className="pt-3 border-t border-[#eaecf0] space-y-3">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
-                <div>
-                  <label htmlFor="edit-imageUrl" className="block font-semibold mb-1">
-                    رابط الصورة الشخصية (Image URL)
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <input
-                      id="edit-imageUrl"
-                      type="text"
-                      inputMode="url"
-                      dir="ltr"
-                      value={imageUrl}
-                      onChange={(e) => {
-                        setImageUrl(e.target.value);
-                        if (error) setError('');
-                      }}
-                      placeholder="https://example.com/photo.jpg أو رابط Google Drive / Wikimedia"
-                      className={`flex-1 p-2 bg-white border rounded focus:outline-none ${
-                        imageUrl.trim() && !imageValidation.valid
-                          ? 'border-[#d33] focus:border-[#d33]'
-                          : 'border-[#a2a9b1] focus:border-[#3366cc]'
-                      }`}
-                    />
-                    {imageUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setImageUrl('')}
-                        className="px-2.5 py-2 bg-white hover:bg-gray-100 text-[#54595d] border border-[#a2a9b1] rounded cursor-pointer shrink-0"
-                        title="إزالة رابط الصورة"
-                      >
-                        مسح
-                      </button>
-                    )}
-                  </div>
-                  {imageUrl.trim() && !imageValidation.valid && (
-                    <p className="text-[11px] text-[#d33] mt-1">
-                      {imageValidation.error}
-                    </p>
-                  )}
-                  {imageValidation.valid && imageValidation.transformedNote && (
-                    <p className="text-[11px] text-[#3366cc] mt-1">
-                      {imageValidation.transformedNote}
-                    </p>
-                  )}
+          {/* محرر صفوف بطاقة المعلومات الديناميكية (Infobox Rows) */}
+          <div className="bg-white border border-[#eaecf0] rounded p-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="font-bold text-[#202122]">
+                  صفوف بطاقة المعلومات الجانبية (Infobox)
                 </div>
-                <div>
-                  <label htmlFor="edit-imageCaption" className="block font-semibold mb-1">
-                    وصف / تعليق الصورة
-                  </label>
-                  <input
-                    id="edit-imageCaption"
-                    type="text"
-                    value={imageCaption}
-                    onChange={(e) => setImageCaption(e.target.value)}
-                    placeholder="تعليق يظهر أسفل الصورة في صندوق المعلومات"
-                    className="w-full p-2 bg-white border border-[#a2a9b1] rounded focus:border-[#3366cc] focus:outline-none"
-                  />
-                </div>
+                <p className="text-[11px] text-[#54595d]">
+                  أضف أو عدّل الحقول التفصيلية في البطاقة الجانبية (اسم الحقل والقيمة).
+                </p>
               </div>
-
-              {safeImgPreview && (
-                <div className="flex items-center gap-3 bg-white border border-[#eaecf0] p-2.5 rounded">
-                  <div className="w-16 h-16 rounded border border-[#a2a9b1] bg-[#f8f9fa] overflow-hidden flex items-center justify-center shrink-0">
-                    <SmartExternalImage
-                      imageUrl={safeImgPreview}
-                      alt="معاينة الصورة"
-                      onStatusChange={setImgStatus}
-                      className="w-full h-full object-cover block"
-                      fallback={
-                        <ImageIcon className="w-6 h-6 text-[#a2a9b1]" aria-hidden="true" />
-                      }
-                    />
-                  </div>
-                  <div className="space-y-1 min-w-0">
-                    {imgStatus === 'loaded' && (
-                      <span className="text-[11px] text-[#14866d] font-medium block">
-                        تم تحميل الصورة بنجاح وهي جاهزة للعرض في المقال.
-                      </span>
-                    )}
-                    {imgStatus === 'loading' && (
-                      <span className="text-[11px] text-[#54595d] font-medium block">
-                        جارٍ اختبار وتحميل معاينة الصورة من الرابط...
-                      </span>
-                    )}
-                    {imgStatus === 'error' && (
-                      <span className="text-[11px] text-[#ac6600] font-medium block leading-relaxed">
-                        تعذر عرض الصورة من هذا الرابط (قد يكون رابط صفحة ويب وليس رابط صورة مباشر، أو أن الموقع يمنع العرض الخارجي). انقر بالزر الأيمن على الصورة واختر «نسخ عنوان الصورة»، أو تأكد في Google Drive أن المشاركة متاحة لأي شخص لديه الرابط.
-                      </span>
-                    )}
-                    <div
-                      className="text-[10px] text-[#54595d] font-mono-tabular truncate"
-                      dir="ltr"
-                    >
-                      {safeImgPreview}
-                    </div>
-                  </div>
-                </div>
-              )}
+              <button
+                type="button"
+                onClick={() => setInfoboxRows((prev) => [...prev, { label: '', value: '' }])}
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#3366cc] border border-[#a2a9b1] rounded text-[11px] font-bold cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>إضافة حقل لبطاقة المعلومات</span>
+              </button>
             </div>
-          )}
+
+            {infoboxRows.length === 0 ? (
+              <div className="text-[11px] text-[#72777d]">
+                لا توجد صفوف إضافية مخصصة في بطاقة المعلومات حالياً.
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {infoboxRows.map((row, idx) => (
+                  <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
+                    <input
+                      type="text"
+                      value={row.label}
+                      onChange={(e) => {
+                        const next = [...infoboxRows];
+                        next[idx] = { ...next[idx], label: e.target.value };
+                        setInfoboxRows(next);
+                      }}
+                      placeholder="اسم الحقل"
+                      className="sm:col-span-5 p-1.5 bg-[#f8f9fa] border border-[#a2a9b1] rounded focus:outline-none focus:border-[#3366cc]"
+                    />
+                    <input
+                      type="text"
+                      value={row.value}
+                      onChange={(e) => {
+                        const next = [...infoboxRows];
+                        next[idx] = { ...next[idx], value: e.target.value };
+                        setInfoboxRows(next);
+                      }}
+                      placeholder="القيمة التوثيقية"
+                      className="sm:col-span-6 p-1.5 bg-[#f8f9fa] border border-[#a2a9b1] rounded focus:outline-none focus:border-[#3366cc]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setInfoboxRows((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label="حذف صف بطاقة المعلومات"
+                      className="sm:col-span-1 p-1.5 text-[#54595d] hover:text-[#d33] cursor-pointer flex items-center justify-center"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* نص المقالة */}
@@ -2343,7 +3994,8 @@ function HistoryAndPendingTab({
   isAdminSession,
   activeMemberName,
   onApproveRevision,
-  onRejectRevision
+  onRejectRevision,
+  onRollbackRevision
 }: {
   article: Article;
   pendingForArticle: PendingRevision[];
@@ -2351,6 +4003,11 @@ function HistoryAndPendingTab({
   activeMemberName: string;
   onApproveRevision: (revisionId: string) => void;
   onRejectRevision: (revisionId: string, reason: string) => void;
+  onRollbackRevision?: (
+    articleId: string,
+    snapshot: ArticleSnapshot,
+    revisionLabel: string
+  ) => void;
 }) {
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [reason, setReason] = useState('');
@@ -2530,30 +4187,71 @@ function HistoryAndPendingTab({
           <span className="text-xs text-[#54595d]">من الأحدث إلى الأقدم</span>
         </div>
         <div className="divide-y divide-[#eaecf0] text-xs">
-          {reversedHistory.map((rev, idx) => (
-            <div key={rev.id} className="p-3.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-mono-tabular text-[11px] text-[#54595d]">
-                  {rev.timestamp}
-                </span>
-                <span className="px-2 py-0.5 bg-emerald-100 text-emerald-900 rounded font-bold">
-                  {idx === 0 ? 'النسخة المعتمدة الحالية' : 'نسخة سابقة'}
-                </span>
-                <span>
-                  المساهم: <strong className="text-[#3366cc]">{rev.author}</strong>
-                </span>
-                {rev.approver && (
-                  <>
-                    <span>·</span>
-                    <span>
-                      اعتماد: <strong>{rev.approver}</strong>
-                    </span>
-                  </>
-                )}
+          {reversedHistory.map((rev, idx) => {
+            const byteSize = computeSnapshotByteSize(rev.snapshot);
+            const prevRev = reversedHistory[idx + 1];
+            const deltaBytes = prevRev
+              ? byteSize - computeSnapshotByteSize(prevRev.snapshot)
+              : byteSize;
+            const deltaLabel = formatByteDelta(deltaBytes);
+            const deltaToneClass =
+              deltaBytes > 0
+                ? 'text-[#14866d]'
+                : deltaBytes < 0
+                  ? 'text-[#ba0000]'
+                  : 'text-[#54595d]';
+
+            return (
+              <div
+                key={rev.id}
+                className="p-3.5 flex flex-wrap items-center justify-between gap-3"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono-tabular text-[11px] text-[#54595d]">
+                    {rev.timestamp}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-xs font-bold border ${
+                      idx === 0
+                        ? 'bg-emerald-50 border-emerald-200 text-[#14866d]'
+                        : 'bg-[#f8f9fa] border-[#eaecf0] text-[#54595d]'
+                    }`}
+                  >
+                    {idx === 0 ? 'النسخة المعتمدة الحالية' : 'نسخة سابقة'}
+                  </span>
+                  <span className="font-mono-tabular text-[11px] text-[#54595d]">
+                    ({byteSize.toLocaleString('en-US')} بايت
+                    <span className={`mx-1 font-bold ${deltaToneClass}`}>{deltaLabel}</span>)
+                  </span>
+                  <span>
+                    المساهم: <strong className="text-[#3366cc]">{rev.author}</strong>
+                  </span>
+                  {rev.approver && (
+                    <>
+                      <span>·</span>
+                      <span>
+                        اعتماد: <strong>{rev.approver}</strong>
+                      </span>
+                    </>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="text-[#54595d]">«{rev.summary}»</span>
+                  {isAdminSession && idx > 0 && onRollbackRevision && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onRollbackRevision(article.id, rev.snapshot, rev.timestamp)
+                      }
+                      className="px-2.5 py-1 bg-white hover:bg-[#eaf3ff] text-[#3366cc] border border-[#a2a9b1] rounded-xs text-[11px] font-bold cursor-pointer whitespace-nowrap"
+                    >
+                      استرجاع هذه النسخة
+                    </button>
+                  )}
+                </div>
               </div>
-              <div className="text-[#54595d]">«{rev.summary}»</div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
@@ -2568,6 +4266,7 @@ function PageControlTab({
   isAdminSession,
   settings,
   canDeleteArticle,
+  onOpenPlaceOnMap,
   onSaveControls,
   onDeleteArticle
 }: {
@@ -2576,6 +4275,7 @@ function PageControlTab({
   isAdminSession: boolean;
   settings: SystemSettings;
   canDeleteArticle: boolean;
+  onOpenPlaceOnMap?: (articleId: string) => void;
   onSaveControls: (payload: {
     portal: WikiPortal;
     protectionLevel: ProtectionLevel;
@@ -2585,6 +4285,11 @@ function PageControlTab({
     categories: string[];
     subcategories: string[];
     isStub: boolean;
+    historicalEra?: string;
+    historicalAdminDivision?: string;
+    coordinates?: string;
+    geographicLocation?: string;
+    administrativeRegion?: string;
   }) => void;
   onDeleteArticle: () => void;
 }) {
@@ -2606,6 +4311,19 @@ function PageControlTab({
   const [isStubFlag, setIsStubFlag] = useState<boolean>(
     () => evaluateArticleStubStatus(article).isStub
   );
+  const [historicalEra, setHistoricalEra] = useState(article.historicalEra ?? '');
+  const [historicalAdminDivision, setHistoricalAdminDivision] = useState(
+    article.historicalAdminDivision ?? ''
+  );
+  const [coordinates, setCoordinates] = useState(article.coordinates ?? '');
+  const [geographicLocation, setGeographicLocation] = useState(
+    article.geographicLocation?.trim() ||
+      (inferArticleType(article) === 'place' ? article.birthplace : '')
+  );
+  const [administrativeRegion, setAdministrativeRegion] = useState(
+    article.administrativeRegion ?? ''
+  );
+  const [autoGeoHint, setAutoGeoHint] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [error, setError] = useState('');
   const [imgStatus, setImgStatus] = useState<ImageLoadStatus>('idle');
@@ -2621,6 +4339,15 @@ function PageControlTab({
     setCategoriesText(article.categories.join('، '));
     setSubcategoriesText(getEffectiveSubcategories(article).join('، '));
     setIsStubFlag(evaluateArticleStubStatus(article).isStub);
+    setHistoricalEra(article.historicalEra ?? '');
+    setHistoricalAdminDivision(article.historicalAdminDivision ?? '');
+    setCoordinates(article.coordinates ?? '');
+    setGeographicLocation(
+      article.geographicLocation?.trim() ||
+        (inferArticleType(article) === 'place' ? article.birthplace : '')
+    );
+    setAdministrativeRegion(article.administrativeRegion ?? '');
+    setAutoGeoHint('');
   }, [
     article.id,
     article.portal,
@@ -2630,8 +4357,87 @@ function PageControlTab({
     article.imageCaption,
     article.categories,
     article.subcategories,
-    article.isStub
+    article.isStub,
+    article.historicalEra,
+    article.historicalAdminDivision,
+    article.coordinates,
+    article.geographicLocation,
+    article.administrativeRegion,
+    article.birthplace,
+    article.articleType
   ]);
+
+  const isPlaceControlled =
+    portal === 'المدن والمعالم والأسواق' || isPlacePortalArticle(article);
+
+  const parsedCoords = useMemo(() => parseGeoCoordinates(coordinates), [coordinates]);
+
+  const previewGeoProfile = useMemo(
+    () =>
+      resolvePlaceGeoProfile({
+        ...article,
+        portal,
+        historicalEra: historicalEra.trim(),
+        historicalAdminDivision: historicalAdminDivision.trim(),
+        coordinates: coordinates.trim(),
+        geographicLocation: geographicLocation.trim(),
+        administrativeRegion: administrativeRegion.trim()
+      }),
+    [
+      article,
+      portal,
+      historicalEra,
+      historicalAdminDivision,
+      coordinates,
+      geographicLocation,
+      administrativeRegion
+    ]
+  );
+
+  const handleAutoSuggestGeo = () => {
+    const suggestion = suggestPlaceGeoDefaults({
+      id: article.id,
+      name: article.name,
+      geographicLocation,
+      administrativeRegion,
+      historicalAdminDivision,
+      historicalEra
+    });
+    if (!historicalEra.trim()) {
+      setHistoricalEra(suggestion.historicalEra);
+    }
+    if (!historicalAdminDivision.trim()) {
+      setHistoricalAdminDivision(suggestion.historicalAdminDivision);
+    }
+    setCoordinates(suggestion.coordinatesText);
+    setAutoGeoHint(
+      `تم ربط الموقع تلقائياً بإحداثيات (${suggestion.coordinatesText}) ضمن «${
+        historicalAdminDivision.trim() || suggestion.historicalAdminDivision
+      }».`
+    );
+    if (error) setError('');
+  };
+
+  const handleSelectDivisionPreset = (division: string) => {
+    setHistoricalAdminDivision(division);
+    const suggestion = suggestPlaceGeoDefaults({
+      id: article.id,
+      name: article.name,
+      geographicLocation,
+      administrativeRegion,
+      historicalAdminDivision: division,
+      historicalEra
+    });
+    if (!coordinates.trim()) {
+      setCoordinates(suggestion.coordinatesText);
+      setAutoGeoHint(
+        `تم تحديث التقسيم الإداري التاريخي وربط الإحداثيات تلقائياً بـ (${suggestion.coordinatesText}).`
+      );
+    } else {
+      setAutoGeoHint(`تم تحديد التقسيم الإداري التاريخي: «${division}».`);
+    }
+    if (error) setError('');
+  };
 
   const imageValidation = useMemo(() => validateImageUrl(imageUrl), [imageUrl]);
   const safeImg = settings.allowImageUrls
@@ -2666,6 +4472,12 @@ function PageControlTab({
       );
       return;
     }
+    if (isPlaceControlled && coordinates.trim() && !parsedCoords) {
+      setError(
+        'صيغة الإحداثيات الجغرافية غير صالحة. استخدم مثالاً مثل: 34.3483° N, 45.3906° E أو 34.3483, 45.3906'
+      );
+      return;
+    }
     const cats = categoriesText
       .split(/[،,]/)
       .map((c) => c.trim())
@@ -2680,6 +4492,17 @@ function PageControlTab({
       )
     ).slice(0, 20);
 
+    const placeControlPayload = isPlaceControlled
+      ? {
+          historicalEra: historicalEra.trim() || previewGeoProfile.historicalEra,
+          historicalAdminDivision:
+            historicalAdminDivision.trim() || previewGeoProfile.historicalAdminDivision,
+          coordinates: coordinates.trim() || previewGeoProfile.coordinatesText,
+          geographicLocation: geographicLocation.trim(),
+          administrativeRegion: administrativeRegion.trim()
+        }
+      : {};
+
     onSaveControls({
       portal,
       protectionLevel,
@@ -2689,7 +4512,8 @@ function PageControlTab({
       imageCaption: imageCaption.trim(),
       categories: cats.length > 0 ? cats : [article.field],
       subcategories: subcats,
-      isStub: isStubFlag
+      isStub: isStubFlag,
+      ...placeControlPayload
     });
     setError('');
   };
@@ -2703,7 +4527,7 @@ function PageControlTab({
             <span>بطاقة تحكم صفحة: {article.name}</span>
           </h2>
           <p className="text-xs text-[#54595d] mt-1">
-            التحكم المستقل بهذه الصفحة: البوابة، مستوى الحماية، الأعضاء المشرفون، وصورة الصفحة عبر رابط.
+            التحكم المستقل بهذه الصفحة: البوابة، التصنيف التاريخي والجغرافي والربط بخرائط الموقع، مستوى الحماية، الأعضاء المشرفون، وصورة الصفحة عبر رابط.
           </p>
         </div>
       </div>
@@ -2934,6 +4758,251 @@ function PageControlTab({
             </div>
           </div>
         </div>
+
+        {/* تصنيف المواقع والأماكن الجغرافية والربط التلقائي بخرائط الموقع (بوابة الأماكن) */}
+        {isPlaceControlled ? (
+          <section className="border border-[#a2a9b1] rounded-xs bg-white overflow-hidden">
+            <div className="px-4 py-3 bg-[#f8f9fa] border-b border-[#eaecf0] flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="font-bold text-sm text-[#202122] flex items-center gap-1.5">
+                  <Compass className="w-4 h-4 text-[#14866d]" aria-hidden="true" />
+                  <span>
+                    تصنيف المواقع والأماكن الجغرافية والربط التلقائي بخرائط الموقع (بوابة الأماكن)
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#54595d] mt-0.5">
+                  صنّف هذا الموقع حسب الحقبة الزمنية والتقسيم الإداري التاريخي؛ يُربط الدبوس تلقائياً بخريطة بوابة الأماكن وصندوق معلومات المقالة فور الحفظ.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {isAdminSession && (
+                  <button
+                    type="button"
+                    onClick={handleAutoSuggestGeo}
+                    className="px-3 py-1.5 bg-[#e8f5f1] hover:bg-[#d7eee7] text-[#14866d] border border-[#14866d]/50 rounded-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>تحديد تلقائي للخريطة والتصنيف</span>
+                  </button>
+                )}
+                {onOpenPlaceOnMap && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenPlaceOnMap(article.id)}
+                    className="px-3 py-1.5 bg-white hover:bg-[#eaf3ff] text-[#3366cc] border border-[#a2a9b1] rounded-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                  >
+                    <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span>عرض في خريطة بوابة الأماكن</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4 grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+              <div className="xl:col-span-7 space-y-4">
+                {autoGeoHint && (
+                  <div className="p-2.5 bg-[#e8f5f1] border border-[#14866d]/40 text-[#0f5e4d] rounded-xs text-[11px]">
+                    {autoGeoHint}
+                  </div>
+                )}
+
+                {/* 1. الحقبة الزمنية */}
+                <div className="space-y-2">
+                  <label
+                    htmlFor="ctrl-place-era"
+                    className="block font-bold text-[#202122]"
+                  >
+                    1. التصنيف حسب الحقبة الزمنية التاريخية
+                  </label>
+                  <input
+                    id="ctrl-place-era"
+                    type="text"
+                    disabled={!isAdminSession}
+                    value={historicalEra}
+                    onChange={(e) => setHistoricalEra(e.target.value)}
+                    placeholder={`الافتراضي التلقائي: ${previewGeoProfile.historicalEra}`}
+                    className="w-full p-2 bg-white border border-[#a2a9b1] rounded-xs disabled:opacity-70 focus:outline-none focus:border-[#3366cc]"
+                  />
+                  {isAdminSession && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {PLACE_HISTORICAL_ERAS.map((era) => {
+                        const active = historicalEra.trim() === era;
+                        return (
+                          <button
+                            key={era}
+                            type="button"
+                            onClick={() => setHistoricalEra(era)}
+                            className={`px-2 py-1 text-[11px] rounded-xs border transition cursor-pointer ${
+                              active
+                                ? 'bg-[#3366cc] text-white border-[#3366cc] font-bold'
+                                : 'bg-[#f8f9fa] text-[#202122] border-[#c8ccd1] hover:border-[#3366cc] hover:text-[#3366cc]'
+                            }`}
+                          >
+                            {active ? '✓ ' : ''}
+                            {era}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* 2. التقسيم الإداري التاريخي */}
+                <div className="space-y-2 pt-3 border-t border-[#eaecf0]">
+                  <label
+                    htmlFor="ctrl-place-division"
+                    className="block font-bold text-[#202122] flex items-center gap-1.5"
+                  >
+                    <Layers className="w-3.5 h-3.5 text-[#14866d]" aria-hidden="true" />
+                    <span>2. التصنيف حسب التقسيم الإداري التاريخي</span>
+                  </label>
+                  <input
+                    id="ctrl-place-division"
+                    type="text"
+                    disabled={!isAdminSession}
+                    value={historicalAdminDivision}
+                    onChange={(e) => setHistoricalAdminDivision(e.target.value)}
+                    placeholder={`الافتراضي التلقائي: ${previewGeoProfile.historicalAdminDivision}`}
+                    className="w-full p-2 bg-white border border-[#a2a9b1] rounded-xs disabled:opacity-70 focus:outline-none focus:border-[#3366cc]"
+                  />
+                  {isAdminSession && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {PLACE_HISTORICAL_ADMIN_DIVISIONS.map((div) => {
+                        const active = historicalAdminDivision.trim() === div;
+                        return (
+                          <button
+                            key={div}
+                            type="button"
+                            onClick={() => handleSelectDivisionPreset(div)}
+                            className={`px-2 py-1 text-[11px] rounded-xs border transition cursor-pointer ${
+                              active
+                                ? 'bg-[#14866d] text-white border-[#14866d] font-bold'
+                                : 'bg-[#f8f9fa] text-[#202122] border-[#c8ccd1] hover:border-[#14866d] hover:text-[#14866d]'
+                            }`}
+                          >
+                            {active ? '✓ ' : ''}
+                            {div}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {/* 3. الموقع الجغرافي والإحداثيات */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-[#eaecf0]">
+                  <div>
+                    <label
+                      htmlFor="ctrl-place-location"
+                      className="block font-semibold text-[#202122] mb-1"
+                    >
+                      الموقع الجغرافي
+                    </label>
+                    <input
+                      id="ctrl-place-location"
+                      type="text"
+                      disabled={!isAdminSession}
+                      value={geographicLocation}
+                      onChange={(e) => setGeographicLocation(e.target.value)}
+                      placeholder="مثال: شرق ديالى على نهر الوند"
+                      className="w-full p-2 bg-white border border-[#a2a9b1] rounded-xs disabled:opacity-70 focus:outline-none focus:border-[#3366cc]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="ctrl-place-region"
+                      className="block font-semibold text-[#202122] mb-1"
+                    >
+                      المحافظة / الإقليم
+                    </label>
+                    <input
+                      id="ctrl-place-region"
+                      type="text"
+                      disabled={!isAdminSession}
+                      value={administrativeRegion}
+                      onChange={(e) => setAdministrativeRegion(e.target.value)}
+                      placeholder="مثال: محافظة ديالى، العراق"
+                      className="w-full p-2 bg-white border border-[#a2a9b1] rounded-xs disabled:opacity-70 focus:outline-none focus:border-[#3366cc]"
+                    />
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="ctrl-place-coords"
+                      className="block font-semibold text-[#202122] mb-1"
+                    >
+                      الإحداثيات (خط العرض، الطول)
+                    </label>
+                    <input
+                      id="ctrl-place-coords"
+                      type="text"
+                      dir="ltr"
+                      disabled={!isAdminSession}
+                      value={coordinates}
+                      onChange={(e) => {
+                        setCoordinates(e.target.value);
+                        if (error) setError('');
+                      }}
+                      placeholder={previewGeoProfile.coordinatesText}
+                      className={`w-full p-2 bg-white border rounded-xs font-mono-tabular disabled:opacity-70 focus:outline-none ${
+                        coordinates.trim() && !parsedCoords
+                          ? 'border-[#d33] focus:border-[#d33]'
+                          : 'border-[#a2a9b1] focus:border-[#3366cc]'
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                <div className="text-[11px] text-[#54595d] flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-semibold text-[#202122]">حالة الربط بخريطة الموقع:</span>
+                  {coordinates.trim() && !parsedCoords ? (
+                    <span className="text-[#d33] font-semibold">
+                      صيغة الإحداثيات غير معروفة — يرجى التصحيح أو استخدام التحديد التلقائي.
+                    </span>
+                  ) : coordinates.trim() ? (
+                    <span className="text-[#14866d] font-semibold font-mono-tabular">
+                      مربوط بإحداثيات مخصصة ({previewGeoProfile.coordinatesText})
+                    </span>
+                  ) : (
+                    <span className="text-[#3366cc] font-medium">
+                      ربط تلقائي عند الحفظ عبر{' '}
+                      <span dir="ltr" className="font-mono-tabular inline-block">
+                        {previewGeoProfile.coordinatesText}
+                      </span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="xl:col-span-5">
+                <SitePlacesMap
+                  compact
+                  places={[previewGeoProfile]}
+                  selectedArticleId={article.id}
+                  highlightedDivision={previewGeoProfile.historicalAdminDivision}
+                  title="معاينة الربط التلقائي بخريطة الموقع"
+                  subtitle={`${previewGeoProfile.historicalEra} · ${previewGeoProfile.historicalAdminDivision}`}
+                  onOpenFullAtlas={onOpenPlaceOnMap}
+                />
+              </div>
+            </div>
+          </section>
+        ) : (
+          isAdminSession && (
+            <div className="border border-[#eaecf0] rounded-xs p-3.5 bg-[#f8f9fa] flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-[#54595d]">
+                <strong className="text-[#202122]">تصنيف بوابة الأماكن والخرائط:</strong> لإدراج هذه الصفحة ضمن خريطة «بوابة الأماكن» وتصنيفها حسب الحقبة الزمنية والتقسيم الإداري التاريخي، انقلها إلى بوابة المدن والمعالم والأسواق.
+              </div>
+              <button
+                type="button"
+                onClick={() => setPortal('المدن والمعالم والأسواق')}
+                className="px-3 py-1.5 bg-white hover:bg-[#e8f5f1] text-[#14866d] border border-[#14866d]/50 rounded-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>تفعيل تصنيف بوابة الأماكن والخريطة</span>
+              </button>
+            </div>
+          )
+        )}
 
         {/* الأعضاء المشرفون على الصفحة */}
         <div className="border border-[#eaecf0] rounded p-4 bg-white space-y-3">
@@ -3216,3 +5285,7 @@ function TalkTab({
     </div>
   );
 }
+
+export { WikiArticleView } from './WikiArticleView';
+export type { WikiArticleViewProps } from './WikiArticleView';
+

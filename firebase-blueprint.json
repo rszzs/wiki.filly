@@ -23,12 +23,15 @@
         "portal": {
           "type": "string",
           "enum": [
-            "شخصيات وأعلام",
-            "عشائر وأنساب",
-            "فنون وثقافة",
-            "أماكن ومدن",
-            "أحداث تاريخية",
-            "إعلام وسياسة"
+            "المقالات والدراسات",
+            "الشخصيات والأعلام",
+            "المدن والمعالم والأسواق",
+            "العشائر والأنساب",
+            "الوثائق والقرارات",
+            "بوابة الشهداء",
+            "بوابة الفيديو والصور",
+            "الخط الزمني",
+            "القاموس والأمثال"
           ]
         },
         "articleType": {
@@ -76,6 +79,10 @@
         "administrativeRegion": {
           "type": "string",
           "maxLength": 240
+        },
+        "historicalAdminDivision": {
+          "type": "string",
+          "maxLength": 200
         },
         "coordinates": {
           "type": "string",
@@ -489,6 +496,232 @@
         "lastVisitedAt",
         "updatedAt"
       ]
+    },
+    "HeritageQuote": {
+      "title": "HeritageQuote",
+      "description": "Curated Feyli heritage quote, proverb, or classical verse displayed in the homepage Quote of the Day component and managed by verified admins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 1200
+        },
+        "originalText": {
+          "type": "string",
+          "maxLength": 600
+        },
+        "author": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "theme": {
+          "type": "string",
+          "enum": [
+            "أدب وشعر",
+            "أمثال وحكم",
+            "هوره وموسيقى",
+            "ذاكرة وتاريخ",
+            "قيم ومجتمع"
+          ]
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "isPinned": {
+          "type": "boolean"
+        },
+        "scheduledDate": {
+          "type": "string",
+          "maxLength": 16
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "updatedAtDisplay": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "author",
+        "source",
+        "theme",
+        "isActive",
+        "isPinned",
+        "scheduledDate",
+        "updatedBy",
+        "updatedAtDisplay",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PortalTaxonomy": {
+      "title": "PortalTaxonomy",
+      "description": "Curated mapping of main categories and subcategories linked under each Wiki Feyli portal, managed via drag-and-drop in the admin dashboard.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "portal": {
+          "type": "string",
+          "enum": [
+            "المقالات والدراسات",
+            "الشخصيات والأعلام",
+            "المدن والمعالم والأسواق",
+            "العشائر والأنساب",
+            "الوثائق والقرارات",
+            "بوابة الشهداء",
+            "بوابة الفيديو والصور",
+            "الخط الزمني",
+            "القاموس والأمثال"
+          ]
+        },
+        "mainCategories": {
+          "type": "array"
+        },
+        "subcategories": {
+          "type": "array"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "updatedAtDisplay": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "portal",
+        "mainCategories",
+        "subcategories",
+        "updatedBy",
+        "updatedAtDisplay",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MediaGalleryItem": {
+      "title": "MediaGalleryItem",
+      "description": "Curated historical photograph, archival document image, or documentary video link published in the Video & Photos Portal.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "mediaType": {
+          "type": "string",
+          "enum": ["image", "video"]
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2048
+        },
+        "thumbnailUrl": {
+          "type": "string",
+          "maxLength": 2048
+        },
+        "subcategory": {
+          "type": "string",
+          "enum": [
+            "صور تاريخية ووثائقية",
+            "مقاطع فيديو وتقارير",
+            "معرض المدن والمعالم",
+            "التراث والفنون الشعبية"
+          ]
+        },
+        "articleId": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sourceLabel": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "displayDate": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "description",
+        "mediaType",
+        "url",
+        "subcategory",
+        "sourceLabel",
+        "displayDate",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -539,6 +772,24 @@
         "$ref": "#/entities/ArticleMetric"
       },
       "description": "Rolling 30-day article visit and engagement counters used in the admin analytics dashboard."
+    },
+    "/dailyQuotes/{quoteId}": {
+      "schema": {
+        "$ref": "#/entities/HeritageQuote"
+      },
+      "description": "Curated Feyli heritage quotes readable publicly on the homepage and managed periodically by verified administrators."
+    },
+    "/portalTaxonomy/{portalSlug}": {
+      "schema": {
+        "$ref": "#/entities/PortalTaxonomy"
+      },
+      "description": "Portal-to-category and subcategory linkage documents managed via drag-and-drop in the admin dashboard."
+    },
+    "/mediaGallery/{mediaId}": {
+      "schema": {
+        "$ref": "#/entities/MediaGalleryItem"
+      },
+      "description": "Curated archival photographs and documentary videos displayed in the Video & Photos Portal (public read, admin write)."
     }
   }
 }

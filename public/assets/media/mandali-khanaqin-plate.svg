@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" dir="rtl">
+  <rect width="800" height="500" fill="#F4F6F3"/>
+  <rect x="24" y="24" width="752" height="452" fill="none" stroke="#B7C4B8" stroke-width="2"/>
+  <path d="M60 350 Q220 230 390 310 T740 240 L740 370 L60 370 Z" fill="#14532D" opacity="0.08"/>
+  <path d="M60 330 Q260 270 430 330 T740 290" fill="none" stroke="#1E3A8A" stroke-width="3" opacity="0.35"/>
+  <circle cx="240" cy="240" r="7" fill="#9A3412"/><circle cx="400" cy="215" r="8" fill="#1E3A8A"/><circle cx="560" cy="255" r="7" fill="#14532D"/>
+  <text x="400" y="105" text-anchor="middle" font-family="serif" font-size="22" fill="#14532D" font-weight="bold">الخريطة الجغرافية والتراث الحضري</text>
+  <text x="400" y="170" text-anchor="middle" font-family="serif" font-size="32" fill="#1C1917" font-weight="bold">خانقين ومندلي وبدرة وإيلام (بشتكوه)</text>
+  <text x="400" y="295" text-anchor="middle" font-family="sans-serif" font-size="18" fill="#44403C">نهر الوند وسلسلة جبال زاغروس — الامتداد التاريخي والديموغرافي</text>
+  <text x="400" y="425" text-anchor="middle" font-family="sans-serif" font-size="14" fill="#57534E">بوابة الفيديو والصور · معرض المدن والمعالم</text>
+</svg>

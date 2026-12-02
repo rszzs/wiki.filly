@@ -1,0 +1,955 @@
+{
+  "metadata": {
+    "module": "قاموس اللهجة الفيلية",
+    "version": "3.0",
+    "dialect": "اللهجة الكردية الجنوبية (الفيلية / الإيلامية)",
+    "total_words": 142,
+    "total_proverbs": 8
+  },
+  "categories": [
+    {
+      "id": "family",
+      "title": "العائلة والأشخاص"
+    },
+    {
+      "id": "time",
+      "title": "الوقت والفصول"
+    },
+    {
+      "id": "nature",
+      "title": "الطبيعة والكون"
+    },
+    {
+      "id": "home",
+      "title": "البيت والحياة اليومية"
+    },
+    {
+      "id": "body",
+      "title": "جسم الإنسان"
+    },
+    {
+      "id": "adjectives",
+      "title": "الصفات والمشاعر"
+    },
+    {
+      "id": "phrases",
+      "title": "التحيات والعبارات اليومية"
+    },
+    {
+      "id": "numbers",
+      "title": "الأرقام"
+    },
+    {
+      "id": "verbs",
+      "title": "الأفعال الشائعة"
+    },
+    {
+      "id": "food",
+      "title": "الأطعمة والمطبخ التراثي"
+    },
+    {
+      "id": "heritage_clothing",
+      "title": "الملابس والتراث الشعبي"
+    },
+    {
+      "id": "colors",
+      "title": "الألوان"
+    }
+  ],
+  "dictionary": [
+    {
+      "feyli": "باوانم",
+      "arabic": "أهلي",
+      "category": "family",
+      "note": "تُستخدم للتعبير عن الحنين والمحبة العميقة للأهل والديار."
+    },
+    {
+      "feyli": "دالگ",
+      "arabic": "الأم",
+      "category": "family",
+      "note": "تُلفظ أحياناً (داڵگ) أو (دایک)."
+    },
+    {
+      "feyli": "باوگ",
+      "arabic": "الأب",
+      "category": "family",
+      "note": "تُستخدم أيضاً صيغة (باوە)."
+    },
+    {
+      "feyli": "برا",
+      "arabic": "الأخ",
+      "category": "family",
+      "note": ""
+    },
+    {
+      "feyli": "خوەیشک",
+      "arabic": "الأخت",
+      "category": "family",
+      "note": "تُلفظ أحياناً (خوەیشگ)."
+    },
+    {
+      "feyli": "کوڕ",
+      "arabic": "الابن / الولد",
+      "category": "family",
+      "note": ""
+    },
+    {
+      "feyli": "دۊەت",
+      "arabic": "البنت / الفتاة",
+      "category": "family",
+      "note": "تُكتب أيضاً (دویەت) أو (دوت)."
+    },
+    {
+      "feyli": "پیا",
+      "arabic": "الرجل",
+      "category": "family",
+      "note": "تُستخدم أيضاً صيغة (پیاگ)."
+    },
+    {
+      "feyli": "ژن",
+      "arabic": "المرأة / الزوجة",
+      "category": "family",
+      "note": ""
+    },
+    {
+      "feyli": "باپیر",
+      "arabic": "الجد",
+      "category": "family",
+      "note": ""
+    },
+    {
+      "feyli": "نەنە",
+      "arabic": "الجدة",
+      "category": "family",
+      "note": "تُستخدم أيضاً (داپیر)."
+    },
+    {
+      "feyli": "مامۆ",
+      "arabic": "العم",
+      "category": "family",
+      "note": ""
+    },
+    {
+      "feyli": "خاڵۆ",
+      "arabic": "الخال",
+      "category": "family",
+      "note": ""
+    },
+    {
+      "feyli": "میمگ",
+      "arabic": "العمة / الخالة",
+      "category": "family",
+      "note": "تُلفظ أيضاً (میمک)."
+    },
+    {
+      "feyli": "مناڵ",
+      "arabic": "الطفل",
+      "category": "family",
+      "note": "تُستخدم أيضاً (زاڕوو)."
+    },
+    {
+      "feyli": "دۆس",
+      "arabic": "الصديق",
+      "category": "family",
+      "note": ""
+    },
+    {
+      "feyli": "شەوەکی",
+      "arabic": "الصباح",
+      "category": "time",
+      "note": ""
+    },
+    {
+      "feyli": "نيمەڕۆ",
+      "arabic": "الظهر",
+      "category": "time",
+      "note": ""
+    },
+    {
+      "feyli": "ئێوارە",
+      "arabic": "المساء / العصر",
+      "category": "time",
+      "note": ""
+    },
+    {
+      "feyli": "شەو",
+      "arabic": "الليل",
+      "category": "time",
+      "note": ""
+    },
+    {
+      "feyli": "ئمڕوو",
+      "arabic": "اليوم",
+      "category": "time",
+      "note": "تُلفظ أيضاً (ئەمڕۆ)."
+    },
+    {
+      "feyli": "دۊەکە",
+      "arabic": "أمس",
+      "category": "time",
+      "note": "تُكتب أيضاً (دویەکە)."
+    },
+    {
+      "feyli": "سو",
+      "arabic": "غداً",
+      "category": "time",
+      "note": "تُستخدم أيضاً (سوب)."
+    },
+    {
+      "feyli": "ساڵ",
+      "arabic": "السنة",
+      "category": "time",
+      "note": ""
+    },
+    {
+      "feyli": "مانگ",
+      "arabic": "الشهر / القمر",
+      "category": "time",
+      "note": "تحمل المعنيين بحسب السياق."
+    },
+    {
+      "feyli": "وەهار",
+      "arabic": "الربيع",
+      "category": "time",
+      "note": ""
+    },
+    {
+      "feyli": "تاوسان",
+      "arabic": "الصيف",
+      "category": "time",
+      "note": ""
+    },
+    {
+      "feyli": "پاییز",
+      "arabic": "الخريف",
+      "category": "time",
+      "note": ""
+    },
+    {
+      "feyli": "زمسان",
+      "arabic": "الشتاء",
+      "category": "time",
+      "note": ""
+    },
+    {
+      "feyli": "خوەر",
+      "arabic": "الشمس",
+      "category": "nature",
+      "note": "تُلفظ أيضاً (خۆر)."
+    },
+    {
+      "feyli": "ئەسارە",
+      "arabic": "النجم",
+      "category": "nature",
+      "note": "تُلفظ أيضاً (هەسارە)."
+    },
+    {
+      "feyli": "ئاسمان",
+      "arabic": "السماء",
+      "category": "nature",
+      "note": ""
+    },
+    {
+      "feyli": "زەوی",
+      "arabic": "الأرض",
+      "category": "nature",
+      "note": "تُستخدم أيضاً (زەمین)."
+    },
+    {
+      "feyli": "ئاو",
+      "arabic": "الماء",
+      "category": "nature",
+      "note": ""
+    },
+    {
+      "feyli": "ئاگر",
+      "arabic": "النار",
+      "category": "nature",
+      "note": "تُلفظ أحياناً (ئاگەر)."
+    },
+    {
+      "feyli": "وا",
+      "arabic": "الهواء / الريح",
+      "category": "nature",
+      "note": ""
+    },
+    {
+      "feyli": "واران",
+      "arabic": "المطر",
+      "category": "nature",
+      "note": ""
+    },
+    {
+      "feyli": "وەفر",
+      "arabic": "الثلج",
+      "category": "nature",
+      "note": ""
+    },
+    {
+      "feyli": "کۊیە",
+      "arabic": "الجبل",
+      "category": "nature",
+      "note": "تُستخدم أيضاً (کێو) و(کەژ)."
+    },
+    {
+      "feyli": "دار",
+      "arabic": "الشجرة / الخشب",
+      "category": "nature",
+      "note": ""
+    },
+    {
+      "feyli": "گوڵ",
+      "arabic": "الوردة / الزهرة",
+      "category": "nature",
+      "note": ""
+    },
+    {
+      "feyli": "ماڵ",
+      "arabic": "البيت / المنزل",
+      "category": "home",
+      "note": "تُستخدم أيضاً للدلالة على الأسرة والممتلكات."
+    },
+    {
+      "feyli": "دەر",
+      "arabic": "الباب",
+      "category": "home",
+      "note": "تُستخدم أيضاً (دەرگا)."
+    },
+    {
+      "feyli": "نان",
+      "arabic": "الخبز",
+      "category": "home",
+      "note": ""
+    },
+    {
+      "feyli": "چای",
+      "arabic": "الشاي",
+      "category": "home",
+      "note": ""
+    },
+    {
+      "feyli": "گۆشت",
+      "arabic": "اللحم",
+      "category": "home",
+      "note": ""
+    },
+    {
+      "feyli": "شیر",
+      "arabic": "الحليب",
+      "category": "home",
+      "note": ""
+    },
+    {
+      "feyli": "ڕێ",
+      "arabic": "الطريق",
+      "category": "home",
+      "note": "تُستخدم أيضاً (ڕێگا)."
+    },
+    {
+      "feyli": "شار",
+      "arabic": "المدينة",
+      "category": "home",
+      "note": ""
+    },
+    {
+      "feyli": "دێ",
+      "arabic": "القرية",
+      "category": "home",
+      "note": "تُستخدم أيضاً (ئاوایی)."
+    },
+    {
+      "feyli": "کار",
+      "arabic": "العمل / الشغل",
+      "category": "home",
+      "note": ""
+    },
+    {
+      "feyli": "سەر",
+      "arabic": "الرأس",
+      "category": "body",
+      "note": ""
+    },
+    {
+      "feyli": "چاو",
+      "arabic": "العين",
+      "category": "body",
+      "note": "تُلفظ أيضاً (چەو)."
+    },
+    {
+      "feyli": "دڵ",
+      "arabic": "القلب",
+      "category": "body",
+      "note": ""
+    },
+    {
+      "feyli": "دەس",
+      "arabic": "اليد",
+      "category": "body",
+      "note": ""
+    },
+    {
+      "feyli": "پا",
+      "arabic": "القدم / الساق",
+      "category": "body",
+      "note": ""
+    },
+    {
+      "feyli": "دەم",
+      "arabic": "الفم",
+      "category": "body",
+      "note": ""
+    },
+    {
+      "feyli": "زوان",
+      "arabic": "اللسان / اللغة",
+      "category": "body",
+      "note": ""
+    },
+    {
+      "feyli": "گووش",
+      "arabic": "الأذن",
+      "category": "body",
+      "note": "تُلفظ أيضاً (گۆش)."
+    },
+    {
+      "feyli": "خاس",
+      "arabic": "جيد / طيب",
+      "category": "adjectives",
+      "note": ""
+    },
+    {
+      "feyli": "گەن",
+      "arabic": "سيئ",
+      "category": "adjectives",
+      "note": ""
+    },
+    {
+      "feyli": "گەورا",
+      "arabic": "كبير",
+      "category": "adjectives",
+      "note": "تُستخدم أيضاً (گەپ)."
+    },
+    {
+      "feyli": "بۊچگ",
+      "arabic": "صغير",
+      "category": "adjectives",
+      "note": "تُلفظ أيضاً (بچووک)."
+    },
+    {
+      "feyli": "جوان",
+      "arabic": "جميل / شاب",
+      "category": "adjectives",
+      "note": "تُستخدم أيضاً (ڕەنگین) للجمال."
+    },
+    {
+      "feyli": "گەرم",
+      "arabic": "حار / دافئ",
+      "category": "adjectives",
+      "note": ""
+    },
+    {
+      "feyli": "سەرد",
+      "arabic": "بارد",
+      "category": "adjectives",
+      "note": ""
+    },
+    {
+      "feyli": "تازە",
+      "arabic": "جديد",
+      "category": "adjectives",
+      "note": ""
+    },
+    {
+      "feyli": "کوەنە",
+      "arabic": "قديم",
+      "category": "adjectives",
+      "note": "تُلفظ أيضاً (کۆن)."
+    },
+    {
+      "feyli": "خوەش",
+      "arabic": "سعيد / طيب / لذيذ",
+      "category": "adjectives",
+      "note": ""
+    },
+    {
+      "feyli": "دڵتەنگ",
+      "arabic": "حزين / مشتاق",
+      "category": "adjectives",
+      "note": "تعني حرفياً: ضائق الصدر أو مشتاق."
+    },
+    {
+      "feyli": "سڵام",
+      "arabic": "السلام / مرحباً",
+      "category": "phrases",
+      "note": "تحية عامة."
+    },
+    {
+      "feyli": "چۆنی؟",
+      "arabic": "كيف حالك؟",
+      "category": "phrases",
+      "note": "تُقال أيضاً (چۆنیت؟)."
+    },
+    {
+      "feyli": "خاسم، سوپاس",
+      "arabic": "أنا بخير، شكراً",
+      "category": "phrases",
+      "note": "الرد المعتاد على السؤال عن الحال."
+    },
+    {
+      "feyli": "خوەش هاتی",
+      "arabic": "أهلاً وسهلاً بك",
+      "category": "phrases",
+      "note": "تُقال أيضاً (وەخێر هاتی)."
+    },
+    {
+      "feyli": "دەست خوەش",
+      "arabic": "سلمت يداك / يعطيك العافية",
+      "category": "phrases",
+      "note": "عبارة شكر وتقدير شائعة."
+    },
+    {
+      "feyli": "شەوەکی خوەش",
+      "arabic": "صباح الخير",
+      "category": "phrases",
+      "note": ""
+    },
+    {
+      "feyli": "شەو خوەش",
+      "arabic": "مساء الخير / تصبح على خير",
+      "category": "phrases",
+      "note": ""
+    },
+    {
+      "feyli": "چاومانی",
+      "arabic": "على عيني / تكرم",
+      "category": "phrases",
+      "note": "تُقال للترحيب وتلبية الطلب، ومثلها (سەرچاو)."
+    },
+    {
+      "feyli": "وەخواتان سپارم",
+      "arabic": "أستودعكم الله / مع السلامة",
+      "category": "phrases",
+      "note": "عبارة وداع."
+    },
+    {
+      "feyli": "یەک",
+      "arabic": "واحد (1)",
+      "category": "numbers",
+      "note": ""
+    },
+    {
+      "feyli": "دوو",
+      "arabic": "اثنان (2)",
+      "category": "numbers",
+      "note": ""
+    },
+    {
+      "feyli": "سێ",
+      "arabic": "ثلاثة (3)",
+      "category": "numbers",
+      "note": ""
+    },
+    {
+      "feyli": "چوار",
+      "arabic": "أربعة (4)",
+      "category": "numbers",
+      "note": ""
+    },
+    {
+      "feyli": "پەنج",
+      "arabic": "خمسة (5)",
+      "category": "numbers",
+      "note": ""
+    },
+    {
+      "feyli": "شەش",
+      "arabic": "ستة (6)",
+      "category": "numbers",
+      "note": ""
+    },
+    {
+      "feyli": "حەفت",
+      "arabic": "سبعة (7)",
+      "category": "numbers",
+      "note": ""
+    },
+    {
+      "feyli": "هەشت",
+      "arabic": "ثمانية (8)",
+      "category": "numbers",
+      "note": ""
+    },
+    {
+      "feyli": "نۆ",
+      "arabic": "تسعة (9)",
+      "category": "numbers",
+      "note": ""
+    },
+    {
+      "feyli": "دە",
+      "arabic": "عشرة (10)",
+      "category": "numbers",
+      "note": ""
+    },
+    {
+      "feyli": "هاتن",
+      "arabic": "المجيء / القدوم",
+      "category": "verbs",
+      "note": "صيغة الأمر: بۊە أو بێ."
+    },
+    {
+      "feyli": "چگن",
+      "arabic": "الذهاب",
+      "category": "verbs",
+      "note": "تُلفظ أيضاً (چین)، وصيغة الأمر: بچوو."
+    },
+    {
+      "feyli": "خواردن",
+      "arabic": "الأكل / الشرب",
+      "category": "verbs",
+      "note": "تُستخدم للأكل والشرب معاً، مثل: نان خواردن، ئاو خواردن."
+    },
+    {
+      "feyli": "کردن",
+      "arabic": "الفعل / العمل",
+      "category": "verbs",
+      "note": "فعل مساعد أساسي لتكوين الأفعال المركبة."
+    },
+    {
+      "feyli": "وتن",
+      "arabic": "القول",
+      "category": "verbs",
+      "note": "تُلفظ أيضاً (وەتن)."
+    },
+    {
+      "feyli": "دین",
+      "arabic": "الرؤية / المشاهدة",
+      "category": "verbs",
+      "note": "تُلفظ أيضاً (دۊنستن)."
+    },
+    {
+      "feyli": "زانستن",
+      "arabic": "المعرفة / العلم",
+      "category": "verbs",
+      "note": ""
+    },
+    {
+      "feyli": "خوەنستن",
+      "arabic": "القراءة / الدراسة",
+      "category": "verbs",
+      "note": "تُلفظ أيضاً (خوەندن)."
+    },
+    {
+      "feyli": "نۊسانن",
+      "arabic": "الكتابة",
+      "category": "verbs",
+      "note": "تُلفظ أيضاً (نوسین)."
+    },
+    {
+      "feyli": "خەفتن",
+      "arabic": "النوم",
+      "category": "verbs",
+      "note": ""
+    },
+    {
+      "feyli": "هەڵسان",
+      "arabic": "النهوض / الاستيقاظ",
+      "category": "verbs",
+      "note": "تُستخدم أيضاً عبارة (هێز گردن)."
+    },
+    {
+      "feyli": "دانیشتن",
+      "arabic": "الجلوس",
+      "category": "verbs",
+      "note": ""
+    },
+    {
+      "feyli": "ژنەفتن",
+      "arabic": "السماع",
+      "category": "verbs",
+      "note": "تُلفظ أيضاً (شنەفتن)."
+    },
+    {
+      "feyli": "دان",
+      "arabic": "الإعطاء",
+      "category": "verbs",
+      "note": ""
+    },
+    {
+      "feyli": "گردن",
+      "arabic": "الأخذ / الإمساك",
+      "category": "verbs",
+      "note": "تُلفظ أيضاً (گرتن)."
+    },
+    {
+      "feyli": "خواسن",
+      "arabic": "الطلب / الإرادة",
+      "category": "verbs",
+      "note": "تُلفظ أيضاً (خواستن)."
+    },
+    {
+      "feyli": "مەنن",
+      "arabic": "البقاء",
+      "category": "verbs",
+      "note": "تُلفظ أيضاً (مانن)."
+    },
+    {
+      "feyli": "بۊن",
+      "arabic": "الكينونة / أن يكون",
+      "category": "verbs",
+      "note": ""
+    },
+    {
+      "feyli": "برنج",
+      "arabic": "الأرز",
+      "category": "food",
+      "note": "تُلفظ أيضاً (برێنج)."
+    },
+    {
+      "feyli": "ڕۊن",
+      "arabic": "السمن / الدهن",
+      "category": "food",
+      "note": "تُلفظ أيضاً (ڕۆن)، و(ڕۊن خۆماڵی) السمن الحيواني الحر."
+    },
+    {
+      "feyli": "ماس",
+      "arabic": "اللبن الرائب / الزبادي",
+      "category": "food",
+      "note": "تُلفظ أيضاً (ماست)."
+    },
+    {
+      "feyli": "دوو",
+      "arabic": "الشنينة / اللبن المخيض",
+      "category": "food",
+      "note": "تُلفظ أيضاً (دۆ)."
+    },
+    {
+      "feyli": "پەنیر",
+      "arabic": "الجبن",
+      "category": "food",
+      "note": ""
+    },
+    {
+      "feyli": "هەنگوین",
+      "arabic": "العسل",
+      "category": "food",
+      "note": "تُستخدم أيضاً (هەسەڵ)."
+    },
+    {
+      "feyli": "هێڵگ",
+      "arabic": "البيض",
+      "category": "food",
+      "note": "تُلفظ أيضاً (هێلکە) أو (خا)."
+    },
+    {
+      "feyli": "خورما",
+      "arabic": "التمر",
+      "category": "food",
+      "note": ""
+    },
+    {
+      "feyli": "سێو",
+      "arabic": "التفاح",
+      "category": "food",
+      "note": ""
+    },
+    {
+      "feyli": "هەنار",
+      "arabic": "الرمان",
+      "category": "food",
+      "note": ""
+    },
+    {
+      "feyli": "ئانگور",
+      "arabic": "العنب",
+      "category": "food",
+      "note": "تُستخدم أيضاً (ترێ)."
+    },
+    {
+      "feyli": "قەیسی",
+      "arabic": "المشمش",
+      "category": "food",
+      "note": ""
+    },
+    {
+      "feyli": "پیاز",
+      "arabic": "البصل",
+      "category": "food",
+      "note": ""
+    },
+    {
+      "feyli": "خوێ",
+      "arabic": "الملح",
+      "category": "food",
+      "note": ""
+    },
+    {
+      "feyli": "شەکر",
+      "arabic": "السكر",
+      "category": "food",
+      "note": ""
+    },
+    {
+      "feyli": "ئاش",
+      "arabic": "الحساء / الشوربة الشعبية",
+      "category": "food",
+      "note": "طبق تقليدي يُحضّر بالخضروات والبقوليات."
+    },
+    {
+      "feyli": "کەڵانە",
+      "arabic": "فطيرة الكلانة التراثية",
+      "category": "food",
+      "note": "فطيرة رقيقة محشوة بالأعشاب الربيعية أو البصل الأخضر وتُخبز على الصاج وتُدهن بالسمن الحر."
+    },
+    {
+      "feyli": "ترخێنە",
+      "arabic": "حساء الترخينة",
+      "category": "food",
+      "note": "أكلة شتوية تراثية تُحضّر من البرغل المنقوع باللبن والمجفف تحت الشمس."
+    },
+    {
+      "feyli": "دۆڵمە",
+      "arabic": "الدولمة",
+      "category": "food",
+      "note": "محشي الخضروات وورق العنب الشائع في المطبخ العراقي والفيلي."
+    },
+    {
+      "feyli": "گوڵوەنی",
+      "arabic": "الگولوني (وشاح الرأس التراثي)",
+      "category": "heritage_clothing",
+      "note": "وشاح أو منديل حريري مزخرف يُعد من أبرز رموز الزي النسائي الفيلي."
+    },
+    {
+      "feyli": "کوا",
+      "arabic": "الجبة / السترة الكردية الطويلة",
+      "category": "heritage_clothing",
+      "note": "لباس تقليدي للرجال يُلبس فوق القميص."
+    },
+    {
+      "feyli": "شەڵوار",
+      "arabic": "السروال الكردي الواسع",
+      "category": "heritage_clothing",
+      "note": "تُلفظ أيضاً (شەڕواڵ)."
+    },
+    {
+      "feyli": "شەدە",
+      "arabic": "العصابة / العمامة التقليدية",
+      "category": "heritage_clothing",
+      "note": "تُلف حول الرأس بأشكال مميزة للرجال والنساء."
+    },
+    {
+      "feyli": "کڵاو",
+      "arabic": "القبعة / الطاقية",
+      "category": "heritage_clothing",
+      "note": ""
+    },
+    {
+      "feyli": "کەڵاش",
+      "arabic": "الكلاش (حذاء تراثي)",
+      "category": "heritage_clothing",
+      "note": "حذاء كردي تقليدي منسوج يدوياً من القطن والجلد."
+    },
+    {
+      "feyli": "هۆرە",
+      "arabic": "الهورة",
+      "category": "heritage_clothing",
+      "note": "أعرق لون غنائي تراثي شجي مرتبط بالكرد الفيليين ومنطقة زاغروس."
+    },
+    {
+      "feyli": "چۆپی",
+      "arabic": "الچوبي",
+      "category": "heritage_clothing",
+      "note": "رقصة جماعية شعبية تُؤدى في الأعراس والمناسبات بقيادة حامل المنديل (سەرچۆپی)."
+    },
+    {
+      "feyli": "دۆڵ و زوڕنا",
+      "arabic": "الطبل والمزمار",
+      "category": "heritage_clothing",
+      "note": "الآلتان الموسيقيتان الرئيسيتان في الاحتفالات والأعراس الشعبية."
+    },
+    {
+      "feyli": "دیوەخان",
+      "arabic": "المضيف / مجلس الضيافة",
+      "category": "heritage_clothing",
+      "note": "مكان استقبال الضيوف وحل النزاعات والاجتماعات العشائرية."
+    },
+    {
+      "feyli": "چەرمگ",
+      "arabic": "أبيض",
+      "category": "colors",
+      "note": "تُستخدم أيضاً (سپی)."
+    },
+    {
+      "feyli": "سیە",
+      "arabic": "أسود",
+      "category": "colors",
+      "note": "تُستخدم أيضاً (ڕەش)."
+    },
+    {
+      "feyli": "سوور",
+      "arabic": "أحمر",
+      "category": "colors",
+      "note": ""
+    },
+    {
+      "feyli": "سەوز",
+      "arabic": "أخضر",
+      "category": "colors",
+      "note": ""
+    },
+    {
+      "feyli": "زەرد",
+      "arabic": "أصفر",
+      "category": "colors",
+      "note": ""
+    },
+    {
+      "feyli": "کەو",
+      "arabic": "أزرق",
+      "category": "colors",
+      "note": "تُستخدم أيضاً (شین)."
+    }
+  ],
+  "proverbs": [
+    {
+      "feyli": "ئايەم خوەش حساو شەريك ماڵ مەردمە",
+      "arabic_translation": "الإنسان الأمين ذو السمعة الطيبة شريك للناس في أموالهم.",
+      "theme": "الأمانة والسمعة الطيبة"
+    },
+    {
+      "feyli": "دار لە بێخ خوەی ئاو خوەت",
+      "arabic_translation": "الشجرة تشرب الماء من جذرها.",
+      "theme": "الأصل والانتماء"
+    },
+    {
+      "feyli": "کۊیە وە کۊیە نەڕەسێ، ئایەم وە ئایەم ڕەسێ",
+      "arabic_translation": "الجبل لا يلتقي بالجبل، لكن الإنسان يلتقي بالإنسان.",
+      "theme": "التواصل والأمل باللقاء"
+    },
+    {
+      "feyli": "قەترە قەترە گۆلێگ بۊت",
+      "arabic_translation": "قطرة فوق قطرة تصنع بحيرة.",
+      "theme": "الصبر والمثابرة"
+    },
+    {
+      "feyli": "دەس وە تەنیا دەنگ نەیرێ",
+      "arabic_translation": "اليد الواحدة لا تُصدر صوتاً (لا تصفّق).",
+      "theme": "التعاون والتكاتف"
+    },
+    {
+      "feyli": "زوان خوەش مار لە کونا دەرێرێ",
+      "arabic_translation": "اللسان الطيب يُخرج الأفعى من جحرها.",
+      "theme": "الكلمة الطيبة وحسن الخطاب"
+    },
+    {
+      "feyli": "میوان حەبیب خوداس",
+      "arabic_translation": "الضيف حبيب الله.",
+      "theme": "الكرم وحسن الضيافة"
+    },
+    {
+      "feyli": "ئاو لە سەرچاوە ڕوونە",
+      "arabic_translation": "الماء صافٍ عند منبعه.",
+      "theme": "الأصالة والنقاء"
+    }
+  ]
+}

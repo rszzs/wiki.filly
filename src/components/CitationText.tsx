@@ -1,5 +1,7 @@
 import React from 'react';
 import { shouldHandleClientNavigation } from '../utils/routes';
+import { WikiAutoLinkIndex } from '../utils/wikiAutoLinker';
+import { WikiLinkPreview, WikiLinkWithPreview } from './WikiLinkTooltip';
 
 interface CitationTextProps {
   text: string;
@@ -7,6 +9,9 @@ interface CitationTextProps {
   existingTitles?: string[];
   onWikiLinkClick?: (targetTitle: string) => void;
   resolveWikiLinkHref?: (targetTitle: string) => string | null;
+  resolveWikiLinkPreview?: (targetTitle: string) => WikiLinkPreview | null;
+  autoLinkIndex?: WikiAutoLinkIndex;
+  currentArticleTitle?: string;
   sectionAnchorId?: string;
   onSubheadingAnchorClick?: (anchorId: string) => void;
   compact?: boolean;
@@ -170,15 +175,106 @@ function parseBlocks(text: string): ParsedBlock[] {
 const INLINE_TOKEN_REGEX =
   /('''[\s\S]+?'''|''[\s\S]+?''|\[\[[^\]|]+(?:\|[^\]]+)?\]\]|\[\d+\])/;
 
+interface InlineRenderOptions {
+  onCitationClick?: (refId: number) => void;
+  existingTitlesSet: Set<string>;
+  onWikiLinkClick?: (targetTitle: string) => void;
+  resolveWikiLinkHref?: (targetTitle: string) => string | null;
+  resolveWikiLinkPreview?: (targetTitle: string) => WikiLinkPreview | null;
+  autoLinkIndex?: WikiAutoLinkIndex;
+  currentArticleTitle?: string;
+}
+
+function renderPlainTextWithAutoLinks(
+  plain: string,
+  options: InlineRenderOptions,
+  linkedTargetsInBlock: Set<string>,
+  keyPrefix: string
+): React.ReactNode[] {
+  const index = options.autoLinkIndex;
+  if (!plain || !index || !index.regex) {
+    return [<React.Fragment key={`${keyPrefix}-raw`}>{plain}</React.Fragment>];
+  }
+
+  const re = new RegExp(index.regex.source, 'g');
+  const out: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let partIdx = 0;
+  const selfTitle = (options.currentArticleTitle ?? '').trim();
+
+  while ((match = re.exec(plain)) !== null) {
+    const fullStart = match.index;
+    const prefixChar = match[1] ?? '';
+    const matchedPhrase = match[2];
+    const phraseStart = fullStart + prefixChar.length;
+    const phraseEnd = phraseStart + matchedPhrase.length;
+
+    const entry = index.termMap.get(matchedPhrase);
+    if (!entry) continue;
+
+    // تجنب ربط المقالة بنفسها أو تكرار نفس الرابط التلقائي داخل نفس الفقرة/الخلية
+    if (
+      (selfTitle && entry.target === selfTitle) ||
+      linkedTargetsInBlock.has(entry.target)
+    ) {
+      continue;
+    }
+
+    if (phraseStart > lastIndex) {
+      out.push(
+        <React.Fragment key={`${keyPrefix}-t-${partIdx++}`}>
+          {plain.slice(lastIndex, phraseStart)}
+        </React.Fragment>
+      );
+    }
+
+    linkedTargetsInBlock.add(entry.target);
+    const hasDedicatedArticle =
+      options.existingTitlesSet.has(entry.target) ||
+      Boolean(index.aliasToArticleId[entry.target]);
+    const resolvedHref = options.resolveWikiLinkHref
+      ? options.resolveWikiLinkHref(entry.target)
+      : null;
+    const preview = options.resolveWikiLinkPreview
+      ? options.resolveWikiLinkPreview(entry.target)
+      : null;
+
+    out.push(
+      <WikiLinkWithPreview
+        key={`${keyPrefix}-a-${partIdx++}`}
+        target={entry.target}
+        label={matchedPhrase}
+        hasDedicatedArticle={hasDedicatedArticle}
+        href={resolvedHref}
+        preview={preview}
+        onWikiLinkClick={options.onWikiLinkClick}
+      />
+    );
+
+    lastIndex = phraseEnd;
+  }
+
+  if (lastIndex === 0) {
+    return [<React.Fragment key={`${keyPrefix}-plain`}>{plain}</React.Fragment>];
+  }
+
+  if (lastIndex < plain.length) {
+    out.push(
+      <React.Fragment key={`${keyPrefix}-tail`}>
+        {plain.slice(lastIndex)}
+      </React.Fragment>
+    );
+  }
+
+  return out;
+}
+
 function renderInlineTokens(
   input: string,
-  options: {
-    onCitationClick?: (refId: number) => void;
-    existingTitlesSet: Set<string>;
-    onWikiLinkClick?: (targetTitle: string) => void;
-    resolveWikiLinkHref?: (targetTitle: string) => string | null;
-  },
-  keyPrefix = 'tok'
+  options: InlineRenderOptions,
+  keyPrefix = 'tok',
+  linkedTargetsInBlock: Set<string> = new Set<string>()
 ): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
   let remaining = input;
@@ -187,15 +283,25 @@ function renderInlineTokens(
   while (remaining.length > 0) {
     const match = INLINE_TOKEN_REGEX.exec(remaining);
     if (!match || match.index === undefined) {
-      nodes.push(<React.Fragment key={`${keyPrefix}-${idx++}`}>{remaining}</React.Fragment>);
+      nodes.push(
+        ...renderPlainTextWithAutoLinks(
+          remaining,
+          options,
+          linkedTargetsInBlock,
+          `${keyPrefix}-${idx++}`
+        )
+      );
       break;
     }
 
     if (match.index > 0) {
       nodes.push(
-        <React.Fragment key={`${keyPrefix}-${idx++}`}>
-          {remaining.slice(0, match.index)}
-        </React.Fragment>
+        ...renderPlainTextWithAutoLinks(
+          remaining.slice(0, match.index),
+          options,
+          linkedTargetsInBlock,
+          `${keyPrefix}-${idx++}`
+        )
       );
     }
 
@@ -206,14 +312,14 @@ function renderInlineTokens(
       const inner = token.slice(3, -3);
       nodes.push(
         <strong key={tokenKey} className="font-bold text-[#202122]">
-          {renderInlineTokens(inner, options, `${tokenKey}-b`)}
+          {renderInlineTokens(inner, options, `${tokenKey}-b`, linkedTargetsInBlock)}
         </strong>
       );
     } else if (token.startsWith("''") && token.endsWith("''")) {
       const inner = token.slice(2, -2);
       nodes.push(
         <em key={tokenKey} className="italic">
-          {renderInlineTokens(inner, options, `${tokenKey}-i`)}
+          {renderInlineTokens(inner, options, `${tokenKey}-i`, linkedTargetsInBlock)}
         </em>
       );
     } else if (token.startsWith('[[') && token.endsWith(']]')) {
@@ -221,63 +327,28 @@ function renderInlineTokens(
       const pipeIdx = inner.indexOf('|');
       const target = (pipeIdx >= 0 ? inner.slice(0, pipeIdx) : inner).trim();
       const label = (pipeIdx >= 0 ? inner.slice(pipeIdx + 1) : inner).trim();
-      const hasDedicatedArticle = options.existingTitlesSet.has(target);
+      linkedTargetsInBlock.add(target);
+      const hasDedicatedArticle =
+        options.existingTitlesSet.has(target) ||
+        Boolean(options.autoLinkIndex?.aliasToArticleId[target]);
       const resolvedHref = options.resolveWikiLinkHref
         ? options.resolveWikiLinkHref(target)
         : null;
+      const preview = options.resolveWikiLinkPreview
+        ? options.resolveWikiLinkPreview(target)
+        : null;
 
-      if (resolvedHref) {
-        nodes.push(
-          <a
-            key={tokenKey}
-            href={resolvedHref}
-            onClick={(e) => {
-              if (options.onWikiLinkClick && shouldHandleClientNavigation(e)) {
-                e.preventDefault();
-                options.onWikiLinkClick(target);
-              }
-            }}
-            className={`hover:underline cursor-pointer text-right inline ${
-              hasDedicatedArticle
-                ? 'text-[#3366cc] font-medium'
-                : 'text-[#3366cc]'
-            }`}
-            title={
-              hasDedicatedArticle
-                ? `فتح مقالة: ${target}`
-                : `استكشاف موضوع: ${target}`
-            }
-          >
-            {label}
-          </a>
-        );
-      } else if (options.onWikiLinkClick) {
-        nodes.push(
-          <button
-            key={tokenKey}
-            type="button"
-            onClick={() => options.onWikiLinkClick?.(target)}
-            className={`hover:underline cursor-pointer text-right inline ${
-              hasDedicatedArticle
-                ? 'text-[#3366cc] font-medium'
-                : 'text-[#3366cc]'
-            }`}
-            title={
-              hasDedicatedArticle
-                ? `فتح مقالة: ${target}`
-                : `استكشاف موضوع: ${target}`
-            }
-          >
-            {label}
-          </button>
-        );
-      } else {
-        nodes.push(
-          <span key={tokenKey} className="text-[#3366cc]">
-            {label}
-          </span>
-        );
-      }
+      nodes.push(
+        <WikiLinkWithPreview
+          key={tokenKey}
+          target={target}
+          label={label}
+          hasDedicatedArticle={hasDedicatedArticle}
+          href={resolvedHref}
+          preview={preview}
+          onWikiLinkClick={options.onWikiLinkClick}
+        />
+      );
     } else {
       const citMatch = /^\[(\d+)\]$/.exec(token);
       if (citMatch) {
@@ -335,16 +406,22 @@ export function CitationText({
   existingTitles = [],
   onWikiLinkClick,
   resolveWikiLinkHref,
+  resolveWikiLinkPreview,
+  autoLinkIndex,
+  currentArticleTitle,
   sectionAnchorId,
   onSubheadingAnchorClick,
   compact = false
 }: CitationTextProps) {
   const existingTitlesSet = new Set(existingTitles);
-  const inlineOptions = {
+  const inlineOptions: InlineRenderOptions = {
     onCitationClick,
     existingTitlesSet,
     onWikiLinkClick,
-    resolveWikiLinkHref
+    resolveWikiLinkHref,
+    resolveWikiLinkPreview,
+    autoLinkIndex,
+    currentArticleTitle
   };
 
   if (compact) {
