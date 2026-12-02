@@ -280,7 +280,7 @@ export function WikiLinkWithPreview({
           transform: coords.placement === 'above' ? 'translateY(-100%)' : 'none',
           zIndex: 70
         }}
-        className="wiki-preview-card bg-white border border-[#a2a9b1] rounded shadow-xl text-start select-text"
+        className="wiki-preview-card bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 rounded shadow-xl text-start select-text"
       >
         {/* السهم المؤشر إلى الرابط */}
         <span
@@ -289,7 +289,7 @@ export function WikiLinkWithPreview({
             left: `${coords.arrowLeft}px`,
             transform: 'translateX(-50%) rotate(45deg)'
           }}
-          className={`wiki-preview-arrow absolute w-2.5 h-2.5 bg-white border-[#a2a9b1] pointer-events-none ${
+          className={`wiki-preview-arrow absolute w-2.5 h-2.5 bg-white dark:bg-slate-900 border-[#a2a9b1] dark:border-slate-700 pointer-events-none ${
             coords.placement === 'above'
               ? '-bottom-[6px] border-r border-b'
               : '-top-[6px] border-l border-t'
@@ -370,14 +370,16 @@ export function WikiLinkWithPreview({
               {/* عنوان المقالة الهدف */}
               <div
                 className={`wiki-title text-[16px] leading-[1.3] font-bold ${
-                  preview.kind === 'missing' ? 'text-[#ba0000]' : 'text-[#202122]'
+                  preview.kind === 'missing'
+                    ? 'text-[#ba0000] dark:text-red-400'
+                    : 'text-[#202122] dark:text-slate-100'
                 }`}
               >
                 {preview.title}
               </div>
 
               {preview.subtitle && (
-                <div className="text-[11px] text-[#54595d] leading-snug line-clamp-1">
+                <div className="text-[11px] text-[#54595d] dark:text-slate-400 leading-snug line-clamp-1">
                   {preview.subtitle}
                 </div>
               )}
@@ -385,7 +387,7 @@ export function WikiLinkWithPreview({
 
             {/* Guaranteed preview thumbnail for every link card even when no custom image exists */}
             <div className="shrink-0 pt-0.5">
-              <div className="relative w-16 h-16 rounded-xs overflow-hidden border border-[#c8ccd1] bg-[#f8f9fa]">
+              <div className="relative w-16 h-16 rounded-xs overflow-hidden border border-[#c8ccd1] dark:border-slate-700 bg-[#f8f9fa] dark:bg-slate-800">
                 <img
                   src={resolvedThumb}
                   alt={preview.title}
@@ -410,13 +412,13 @@ export function WikiLinkWithPreview({
           </div>
 
           {/* ملخص المقالة الهدف */}
-          <p className="text-[12.5px] leading-[1.68] text-[#202122] line-clamp-4">
+          <p className="text-[12.5px] leading-[1.68] text-[#202122] dark:text-slate-200 line-clamp-4">
             {preview.summary}
           </p>
 
           {preview.relatedTitles && preview.relatedTitles.length > 0 && (
-            <div className="text-[11px] text-[#54595d] line-clamp-2 pt-0.5">
-              <span className="font-semibold text-[#202122]">
+            <div className="text-[11px] text-[#54595d] dark:text-slate-400 line-clamp-2 pt-0.5">
+              <span className="font-semibold text-[#202122] dark:text-slate-200">
                 {t3(lang, 'أبرز المقالات: ', 'وتارەیل دیار: ', 'Featured articles: ')}
               </span>
               {preview.relatedTitles.join(' · ')}
@@ -426,8 +428,8 @@ export function WikiLinkWithPreview({
 
         {/* الشريط السفلي للانتقال السريع أو إنشاء الصفحة الحمراء */}
         {(href || onWikiLinkClick) && (
-          <div className="wiki-preview-footer bg-[#f8f9fa] border-t border-[#eaecf0] px-3.5 py-2 flex items-center justify-between text-[11px] rounded-b">
-            <span className="text-[#54595d]">
+          <div className="wiki-preview-footer bg-[#f8f9fa] dark:bg-slate-800/80 border-t border-[#eaecf0] dark:border-slate-700 px-3.5 py-2 flex items-center justify-between text-[11px] rounded-b">
+            <span className="text-[#54595d] dark:text-slate-400">
               {preview.kind === 'missing'
                 ? t3(lang, 'بانتظار التوثيق', 'چاوەڕوانی نووسین', 'Awaiting documentation')
                 : t3(lang, 'معاينة سريعة', 'پێشبینینی خێرا', 'Quick preview')}

@@ -101,6 +101,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedArticle } from '../i18n/articleTranslations';
 import {
   getSiteBrand,
+  t3,
   translateAdminDivision,
   translateCategory,
   translateHistoricalEra,
@@ -110,10 +111,88 @@ import {
   translateSubcategory
 } from '../i18n/translations';
 import { ArticleViewsChart } from './ArticleViewsChart';
-import { CitationText } from './CitationText';
+import { CitationText, stripWikitext } from './CitationText';
 import { ImageLoadStatus, PortraitMedallion, SmartExternalImage } from './PortraitMedallion';
 import { SitePlacesMap } from './SitePlacesMap';
 import { WikiLinkPreview } from './WikiLinkTooltip';
+import {
+  DEFAULT_SOCIAL_PREVIEW_IMAGE,
+  resolvePreviewThumbnail
+} from '../utils/previewThumbnails';
+
+function ExternalLinkWithPreview({
+  href,
+  label,
+  contextText
+}: {
+  href: string;
+  label: string;
+  contextText: string;
+}) {
+  const [open, setOpen] = useState(false);
+  let hostname = href;
+  try {
+    hostname = new URL(href).hostname.replace(/^www\./, '');
+  } catch {
+    hostname = href;
+  }
+  const cleanContext = contextText
+    .replace(href, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  return (
+    <span
+      className="relative inline-block"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+      onFocus={() => setOpen(true)}
+      onBlur={() => setOpen(false)}
+    >
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        dir="ltr"
+        className="text-[#3366cc] hover:underline break-all inline-flex items-center gap-1"
+      >
+        <span>{label}</span>
+        <ExternalLink className="w-3 h-3 shrink-0 opacity-75" aria-hidden="true" />
+      </a>
+      {open && (
+        <span
+          role="tooltip"
+          className="absolute bottom-full start-0 mb-2 w-72 bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 rounded-xs shadow-xl z-50 overflow-hidden text-start pointer-events-none block"
+        >
+          <span className="flex items-start gap-2.5 p-3">
+            <span className="w-9 h-9 rounded-xs bg-[#eaf3ff] dark:bg-slate-800 border border-[#c8ccd1] dark:border-slate-700 flex items-center justify-center shrink-0 mt-0.5">
+              <ExternalLink className="w-4 h-4 text-[#3366cc]" aria-hidden="true" />
+            </span>
+            <span className="min-w-0 flex-1 space-y-1 block">
+              <span
+                dir="ltr"
+                className="block text-[11px] font-bold text-[#3366cc] truncate"
+              >
+                {hostname}
+              </span>
+              {cleanContext && (
+                <span className="block text-[11.5px] leading-snug text-[#202122] dark:text-slate-200 line-clamp-2">
+                  {cleanContext}
+                </span>
+              )}
+              <span
+                dir="ltr"
+                className="block text-[10px] font-mono-tabular text-[#54595d] dark:text-slate-400 truncate"
+              >
+                {href}
+              </span>
+            </span>
+          </span>
+        </span>
+      )}
+    </span>
+  );
+}
 
 function renderReferenceText(text: string): React.ReactNode {
   const urlRegex = /(https?:\/\/[^\s<>"']+)/g;
@@ -127,15 +206,11 @@ function renderReferenceText(text: string): React.ReactNode {
         if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
           return (
             <React.Fragment key={idx}>
-              <a
+              <ExternalLinkWithPreview
                 href={parsed.toString()}
-                target="_blank"
-                rel="noopener noreferrer"
-                dir="ltr"
-                className="text-[#3366cc] hover:underline break-all inline-block"
-              >
-                {cleaned}
-              </a>
+                label={cleaned}
+                contextText={text}
+              />
               {trailing}
             </React.Fragment>
           );
@@ -1308,171 +1383,67 @@ export function ArticleView({
             </aside>
           )}
 
-          {/* شريط أدوات القراءة الأكاديمية (وقت القراءة، القراءة المركزة، حجم الخط، الاستشهاد، وتبديل اللغة) */}
+          {/* أزرار المشاركة والطباعة */}
           {!focusedReading && (
           <div
-            aria-label={isEn ? 'Reading utility bar' : 'شريط أدوات القراءة'}
-            className="bg-[#f8f9fa] border border-[#c8ccd1] rounded-xs px-3.5 py-2 flex flex-wrap items-center justify-between gap-2.5 text-xs"
+            aria-label={isEn ? 'Share and print tools' : 'أدوات المشاركة والطباعة'}
+            className="flex flex-wrap items-center justify-end gap-2 text-xs wiki-no-print"
           >
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[#54595d]">
-              <span className="inline-flex items-center gap-1.5 font-mono-tabular">
-                <Clock className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
-                <span>
-                  {isEn
-                    ? `~${readingMetrics.minutes} min read · ${readingMetrics.words.toLocaleString('en-US')} words`
-                    : `وقت القراءة: ~${readingMetrics.minutes} د · ${readingMetrics.words.toLocaleString('ar-IQ')} كلمة`}
-                </span>
-              </span>
-              {isEn && (
-                <span className="inline-flex items-center gap-1 text-[11px] text-[#14866d] font-medium">
-                  <Languages className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>
-                    {useEnglishBody
-                      ? 'Full English Edition'
-                      : localized.hasEnglishMeta && !showArabicOriginal
-                        ? 'English Overview · Archival Arabic Body'
-                        : 'Original Arabic Text'}
-                  </span>
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Share Menu */}
+            <div className="relative">
               <button
                 type="button"
-                aria-pressed={focusedReading}
-                onClick={() => setFocusedReading(true)}
-                className="min-h-[32px] px-2.5 py-1 bg-[#eaf3ff] hover:bg-[#dcebff] dark:bg-slate-800 dark:hover:bg-slate-700 text-[#1d4ed8] dark:text-sky-300 border border-[#93b4f0] dark:border-sky-500/50 rounded-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap wiki-no-print"
-                title={
-                  isEn
-                    ? 'Hide sidebar, table of contents, and infobox for distraction-free reading'
-                    : 'إخفاء القائمة الجانبية وفهرس المحتويات وصندوق المعلومات لتوسيع مساحة القراءة'
-                }
-              >
-                <Maximize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                <span>{isEn ? 'Focus Mode' : 'القراءة المركزة'}</span>
-              </button>
-
-              {onToggleBookmark && (
-                <button
-                  type="button"
-                  aria-pressed={isBookmarked}
-                  onClick={onToggleBookmark}
-                  className={`min-h-[32px] px-2.5 py-1 border rounded-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap wiki-no-print ${
-                    isBookmarked
-                      ? 'bg-[#eaf3ff] border-[#3366cc] text-[#1d4ed8] dark:bg-slate-800 dark:border-sky-500/60 dark:text-sky-300'
-                      : 'bg-white hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border-[#c8ccd1]'
-                  }`}
-                  title={
-                    isBookmarked
-                      ? isEn
-                        ? 'Saved in your reading list (click to remove)'
-                        : 'محفوظة في قائمة القراءة لاحقاً (انقر للإزالة)'
-                      : isEn
-                        ? 'Save article to your reading list'
-                        : 'حفظ المقالة للقراءة لاحقاً'
-                  }
-                >
-                  {isBookmarked ? (
-                    <BookmarkCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                  ) : (
-                    <Bookmark className="w-3.5 h-3.5 text-[#3366cc] shrink-0" aria-hidden="true" />
-                  )}
-                  <span>
-                    {isBookmarked
-                      ? isEn
-                        ? 'Saved'
-                        : 'تم الحفظ'
-                      : isEn
-                        ? 'Save'
-                        : 'حفظ'}
-                  </span>
-                </button>
-              )}
-
-              {isEn && localized.hasEnglishBody && (
-                <button
-                  type="button"
-                  onClick={() => setShowArabicOriginal((prev) => !prev)}
-                  className="px-2.5 py-1 bg-white hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                >
-                  <Languages className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
-                  <span>
-                    {showArabicOriginal ? 'Read English Edition' : 'Show Arabic Original'}
-                  </span>
-                </button>
-              )}
-
-              <div
-                className="inline-flex items-center border border-[#c8ccd1] rounded-xs bg-white overflow-hidden"
-                role="group"
-                aria-label={isEn ? 'Reading text size' : 'حجم خط القراءة'}
-              >
-                <span className="px-2 py-1 text-[#54595d] border-e border-[#eaecf0] inline-flex items-center">
-                  <Type className="w-3 h-3" aria-hidden="true" />
-                </span>
-                {(
-                  [
-                    { id: 'sm', label: 'A-' },
-                    { id: 'md', label: 'A' },
-                    { id: 'lg', label: 'A+' }
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    aria-pressed={readerFontSize === opt.id}
-                    onClick={() => setReaderFontSize(opt.id)}
-                    className={`px-2 py-1 text-[11px] font-bold cursor-pointer transition ${
-                      readerFontSize === opt.id
-                        ? 'bg-[#3366cc] text-white'
-                        : 'text-[#202122] hover:bg-[#f8f9fa]'
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-
-              <button
-                type="button"
-                onClick={handleCopyCitation}
+                onClick={() => setIsShareMenuOpen((prev) => !prev)}
+                aria-expanded={isShareMenuOpen}
                 className="px-2.5 py-1 bg-white hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                title={
-                  isEn
-                    ? 'Copy formatted academic citation to clipboard'
-                    : 'نسخ صيغة الاستشهاد الأكاديمي لهذه المقالة'
-                }
+                title={t3(lang, 'مشاركة هذه المقالة', 'هاوبەشکردنی ئەم وتارە', 'Share this article')}
               >
-                {copiedCitation ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 text-[#14866d]" aria-hidden="true" />
-                    <span className="text-[#14866d]">
-                      {isEn ? 'Citation copied' : 'تم نسخ الاستشهاد'}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <Quote className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
-                    <span>{isEn ? 'Cite Article' : 'استشهاد بالمقالة'}</span>
-                  </>
-                )}
+                <Share2 className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
+                <span>{t3(lang, 'مشاركة', 'هاوبەشکردن', 'Share')}</span>
               </button>
+              {isShareMenuOpen && (
+                <div className="absolute end-0 mt-1.5 w-72 sm:w-80 rounded-xs border border-[#a2a9b1] dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl z-40 overflow-hidden text-xs">
+                  {/* Live Share Link Preview Card */}
+                  <div className="p-3 bg-[#f8f9fa] dark:bg-slate-800/70 border-b border-[#eaecf0] dark:border-slate-700 space-y-2">
+                    <div className="text-[10.5px] font-bold text-[#54595d] dark:text-slate-400">
+                      {t3(lang, 'معاينة الرابط عند المشاركة', 'پێشبینینی بەستەر لە کاتی هاوبەشکردن', 'Link Preview Card')}
+                    </div>
+                    <div className="rounded-xs border border-[#c8ccd1] dark:border-slate-600 bg-white dark:bg-slate-900 overflow-hidden">
+                      <div className="h-28 w-full bg-[#eaecf0] dark:bg-slate-800 overflow-hidden">
+                        <img
+                          src={resolvePreviewThumbnail(article.imageUrl, article.portal)}
+                          alt={displayTitle}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          onError={(e) => {
+                            const target = e.currentTarget;
+                            if (!target.dataset.fallbackApplied) {
+                              target.dataset.fallbackApplied = '1';
+                              target.src = DEFAULT_SOCIAL_PREVIEW_IMAGE;
+                            }
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="p-2.5 space-y-1 text-start">
+                        <div className="font-bold text-[12.5px] text-[#202122] dark:text-slate-100 leading-snug line-clamp-1">
+                          {displayTitle}
+                        </div>
+                        <p className="text-[11px] text-[#54595d] dark:text-slate-300 leading-relaxed line-clamp-2">
+                          {stripWikitext(displaySummary)}
+                        </p>
+                        <div
+                          dir="ltr"
+                          className="text-[10px] font-mono-tabular text-[#3366cc] truncate pt-0.5"
+                        >
+                          {articlePermalink}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
 
-              {/* Share Menu */}
-              <div className="relative wiki-no-print">
-                <button
-                  type="button"
-                  onClick={() => setIsShareMenuOpen((prev) => !prev)}
-                  aria-expanded={isShareMenuOpen}
-                  className="px-2.5 py-1 bg-white hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                  title={isEn ? 'Share this article' : 'مشاركة هذه المقالة'}
-                >
-                  <Share2 className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
-                  <span>{isEn ? 'Share' : 'مشاركة'}</span>
-                </button>
-                {isShareMenuOpen && (
-                  <div className="absolute end-0 mt-1.5 w-48 rounded border border-[#a2a9b1] bg-white dark:bg-slate-900 shadow-lg z-40 py-1 text-xs">
+                  {/* Share Actions */}
+                  <div className="py-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -1482,7 +1453,7 @@ export function ArticleView({
                       className="w-full px-3 py-1.5 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2 cursor-pointer"
                     >
                       <Link2 className="w-3.5 h-3.5 text-[#3366cc]" />
-                      <span>{isEn ? 'Copy Link' : 'نسخ رابط المقال'}</span>
+                      <span>{t3(lang, 'نسخ رابط المقال', 'لەبەرگرتنەوەی بەستەر', 'Copy Link')}</span>
                     </button>
                     <a
                       href={`https://wa.me/?text=${encodeURIComponent(`${displayTitle} — ${articlePermalink}`)}`}
@@ -1492,7 +1463,7 @@ export function ArticleView({
                       className="w-full px-3 py-1.5 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2"
                     >
                       <ExternalLink className="w-3.5 h-3.5 text-[#14866d]" />
-                      <span>{isEn ? 'Share on WhatsApp' : 'مشاركة عبر واتساب'}</span>
+                      <span>{t3(lang, 'مشاركة عبر واتساب', 'هاوبەشکردن لە واتساپ', 'Share on WhatsApp')}</span>
                     </a>
                     <a
                       href={`https://t.me/share/url?url=${encodeURIComponent(articlePermalink)}&text=${encodeURIComponent(displayTitle)}`}
@@ -1502,7 +1473,7 @@ export function ArticleView({
                       className="w-full px-3 py-1.5 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2"
                     >
                       <ExternalLink className="w-3.5 h-3.5 text-[#3366cc]" />
-                      <span>{isEn ? 'Share on Telegram' : 'مشاركة عبر تيليغرام'}</span>
+                      <span>{t3(lang, 'مشاركة عبر تيليغرام', 'هاوبەشکردن لە تێلێگرام', 'Share on Telegram')}</span>
                     </a>
                     <a
                       href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(displayTitle)}&url=${encodeURIComponent(articlePermalink)}`}
@@ -1512,44 +1483,24 @@ export function ArticleView({
                       className="w-full px-3 py-1.5 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2"
                     >
                       <ExternalLink className="w-3.5 h-3.5 text-[#54595d]" />
-                      <span>{isEn ? 'Share on X' : 'مشاركة عبر منصة X'}</span>
+                      <span>{t3(lang, 'مشاركة عبر منصة X', 'هاوبەشکردن لە X', 'Share on X')}</span>
                     </a>
                   </div>
-                )}
-              </div>
-
-              {/* Print / PDF */}
-              <button
-                type="button"
-                onClick={handlePrintArticle}
-                aria-label={isEn ? 'Print or save as PDF' : 'طباعة المقالة أو حفظها بصيغة PDF'}
-                className="wiki-no-print px-2.5 py-1 bg-white hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                title={isEn ? 'Print or save as PDF' : 'طباعة المقالة أو حفظها بصيغة PDF'}
-              >
-                <Printer className="w-3.5 h-3.5 text-[#54595d]" aria-hidden="true" />
-                <span className="hidden sm:inline">{isEn ? 'Print' : 'طباعة'}</span>
-              </button>
-
-              {/* Report Editorial Error */}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsShareMenuOpen(false);
-                  setReportSentSuccess(false);
-                  setIsReportModalOpen(true);
-                }}
-                aria-label={isEn ? 'Report editorial error' : 'الإبلاغ عن خطأ توثيقي'}
-                className="wiki-no-print px-2.5 py-1 bg-white hover:bg-amber-50 text-[#54595d] hover:text-[#8a5300] border border-[#c8ccd1] rounded-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-                title={
-                  isEn
-                    ? 'Report a factual or citation error to the editorial board'
-                    : 'الإبلاغ عن خطأ توثيقي أو معلومة بحاجة لمراجعة'
-                }
-              >
-                <Flag className="w-3.5 h-3.5 text-[#ac6600]" aria-hidden="true" />
-                <span className="hidden sm:inline">{isEn ? 'Report' : 'إبلاغ'}</span>
-              </button>
+                </div>
+              )}
             </div>
+
+            {/* Print / PDF */}
+            <button
+              type="button"
+              onClick={handlePrintArticle}
+              aria-label={t3(lang, 'طباعة المقالة أو حفظها بصيغة PDF', 'چاپکردنی وتار یا هەڵگرتن وەک PDF', 'Print or save as PDF')}
+              className="px-2.5 py-1 bg-white hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              title={t3(lang, 'طباعة المقالة أو حفظها بصيغة PDF', 'چاپکردنی وتار یا هەڵگرتن وەک PDF', 'Print or save as PDF')}
+            >
+              <Printer className="w-3.5 h-3.5 text-[#54595d]" aria-hidden="true" />
+              <span>{t3(lang, 'طباعة', 'چاپکردن', 'Print')}</span>
+            </button>
           </div>
           )}
 

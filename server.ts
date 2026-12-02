@@ -251,7 +251,8 @@ function truncatePreviewDesc(text: string, maxLen = 160): string {
 
 function toAbsolutePreviewImage(baseUrl: string, rawImage?: string, portalAr?: string): string {
   const cleaned = rawImage?.trim();
-  if (cleaned) {
+  const isSvg = cleaned ? /\.svg(?:$|[?#])/i.test(cleaned) : false;
+  if (cleaned && !isSvg) {
     if (/^https?:\/\//i.test(cleaned)) return cleaned;
     const normalizedPath = cleaned.startsWith('/src/assets/images/')
       ? cleaned.replace('/src/assets/images/', '/assets/images/')
@@ -262,6 +263,12 @@ function toAbsolutePreviewImage(baseUrl: string, rawImage?: string, portalAr?: s
   }
   const fallbackRel = (portalAr && PORTAL_AR_TO_IMAGE[portalAr]) || DEFAULT_OG_IMAGE_REL;
   return `${baseUrl}${fallbackRel}`;
+}
+
+function inferOgImageMimeType(imageUrl: string): string {
+  if (/\.png(?:$|[?#])/i.test(imageUrl)) return 'image/png';
+  if (/\.webp(?:$|[?#])/i.test(imageUrl)) return 'image/webp';
+  return 'image/jpeg';
 }
 
 async function fetchArticlePreviewById(articleId: string) {
@@ -622,9 +629,11 @@ function injectPreviewMetaIntoHtml(html: string, meta: PagePreviewMeta): string 
     `<meta name="twitter:image:alt" content="${safeAlt}" />`
   );
 
+  const ogImageMime = inferOgImageMimeType(meta.image);
   const extraTags = [
     `<link rel="canonical" href="${safeUrl}" />`,
     `<meta property="og:url" content="${safeUrl}" />`,
+    `<meta property="og:image:type" content="${ogImageMime}" />`,
     meta.image.startsWith('https://')
       ? `<meta property="og:image:secure_url" content="${safeImg}" />`
       : ''
