@@ -15,20 +15,14 @@ import {
   Sun,
   X
 } from 'lucide-react';
-import { AboutEncyclopediaView } from './components/AboutEncyclopediaView';
-import { AdvancedSearchView } from './components/AdvancedSearchView';
 import { ArticleTab, ArticleView } from './components/ArticleView';
+import { BackToTopButton } from './components/BackToTopButton';
 import { stripWikitext } from './components/CitationText';
-import { ContributorProfileView } from './components/ContributorProfileView';
-import { DirectoryView } from './components/DirectoryView';
 import { Header, PublicPage } from './components/Header';
 import { HomePageView } from './components/HomePageView';
-import { LegalPoliciesView } from './components/LegalPoliciesView';
 import { MobileBottomNav } from './components/MobileBottomNav';
-import { NewArticleModal } from './components/NewArticleModal';
 import { NotFoundView } from './components/NotFoundView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallPrompt';
-import { SitemapView } from './components/SitemapView';
 import { WikiLinkPreview } from './components/WikiLinkTooltip';
 import { WikiSidebar } from './components/WikiSidebar';
 import { FEYLI_EXPANSION_ARTICLES } from './data/feyliExpansionArticles';
@@ -39,11 +33,33 @@ import {
   DEFAULT_SYSTEM_SETTINGS,
   INITIAL_ARTICLES
 } from './data/seedData';
+import { useBookmarks } from './hooks/useBookmarks';
 import { useLanguage } from './i18n/LanguageContext';
 import { getSiteBrand } from './i18n/translations';
 
 const DashboardView = lazy(() =>
   import('./components/DashboardView').then((mod) => ({ default: mod.DashboardView }))
+);
+const DirectoryView = lazy(() =>
+  import('./components/DirectoryView').then((mod) => ({ default: mod.DirectoryView }))
+);
+const AdvancedSearchView = lazy(() =>
+  import('./components/AdvancedSearchView').then((mod) => ({ default: mod.AdvancedSearchView }))
+);
+const AboutEncyclopediaView = lazy(() =>
+  import('./components/AboutEncyclopediaView').then((mod) => ({ default: mod.AboutEncyclopediaView }))
+);
+const LegalPoliciesView = lazy(() =>
+  import('./components/LegalPoliciesView').then((mod) => ({ default: mod.LegalPoliciesView }))
+);
+const ContributorProfileView = lazy(() =>
+  import('./components/ContributorProfileView').then((mod) => ({ default: mod.ContributorProfileView }))
+);
+const SitemapView = lazy(() =>
+  import('./components/SitemapView').then((mod) => ({ default: mod.SitemapView }))
+);
+const NewArticleModal = lazy(() =>
+  import('./components/NewArticleModal').then((mod) => ({ default: mod.NewArticleModal }))
 );
 import { auth, googleProvider } from './firebase';
 import { wikiStore } from './services/wikiStore';
@@ -534,9 +550,29 @@ export default function App() {
         setHeritageQuotes(missingDefaults.length > 0 ? [...docs, ...missingDefaults] : docs);
       }
     });
+    return () => {
+      unsubArticles();
+      unsubSettings();
+      unsubQuotes();
+    };
+  }, []);
+
+  // اشتراك التصنيفات المربوطة بالبوابات عند الحاجة فقط (الدليل أو لوحة الإدارة) لتقليل قراءات Firestore
+  useEffect(() => {
+    const needsTaxonomy = isAdminRoute || publicPage === 'directory';
+    if (!needsTaxonomy) return;
     const unsubTaxonomy = subscribePortalTaxonomy((records) => {
       setPortalTaxonomy(records);
     });
+    return () => {
+      unsubTaxonomy();
+    };
+  }, [isAdminRoute, publicPage]);
+
+  // اشتراك معرض الوسائط عند الحاجة فقط (الدليل أو عن الموسوعة أو لوحة الإدارة) لتقليل قراءات Firestore
+  useEffect(() => {
+    const needsMedia = isAdminRoute || publicPage === 'directory' || publicPage === 'about';
+    if (!needsMedia) return;
     const defaultMediaById = new Map(DEFAULT_MEDIA_GALLERY_ITEMS.map((item) => [item.id, item]));
     const unsubMedia = subscribeMediaGallery((docs, isEmpty) => {
       setMediaEmptyInDb(isEmpty);
@@ -559,13 +595,9 @@ export default function App() {
       setMediaGallery(upgradedMedia);
     });
     return () => {
-      unsubArticles();
-      unsubSettings();
-      unsubQuotes();
-      unsubTaxonomy();
       unsubMedia();
     };
-  }, []);
+  }, [isAdminRoute, publicPage]);
 
   // تهيئة معرض الفيديو والصور في Firestore عند دخول المشرف إذا كانت المجموعة فارغة
   useEffect(() => {
@@ -779,9 +811,20 @@ export default function App() {
     return articles.find((a) => a.id === selectedArticleId) ?? articles[0] ?? null;
   }, [articles, selectedArticleId]);
 
-  // اشتراك رسائل النقاش وإحصاءات المشاهدات للمقالة المفتوحة (إحصاءات المقالة للوحة التحكم فقط)
+  const {
+    bookmarkedIds,
+    isBookmarked,
+    toggleBookmark,
+    removeBookmark,
+    clearBookmarks
+  } = useBookmarks();
+
+  // اشتراك رسائل النقاش وإحصاءات المشاهدات للمقالة المفتوحة فعلياً فقط
   useEffect(() => {
-    if (!currentArticleBase || articlesEmptyInDb) {
+    const viewingArticle =
+      (!isAdminRoute && publicPage === 'article') ||
+      (isAdminRoute && adminInspectingArticle);
+    if (!viewingArticle || !currentArticleBase || articlesEmptyInDb) {
       setActiveArticleTalkMessages(currentArticleBase?.talkMessages ?? []);
       setActiveArticleFirestoreMetric(null);
       return;
@@ -801,7 +844,13 @@ export default function App() {
       unsubTalk();
       unsubMetric();
     };
-  }, [currentArticleBase?.id, articlesEmptyInDb, isAdminRoute, adminInspectingArticle]);
+  }, [
+    currentArticleBase?.id,
+    articlesEmptyInDb,
+    isAdminRoute,
+    adminInspectingArticle,
+    publicPage
+  ]);
 
   const currentArticle = useMemo(() => {
     if (!currentArticleBase) return null;
@@ -812,6 +861,38 @@ export default function App() {
         : activeArticleTalkMessages
     };
   }, [currentArticleBase, articlesEmptyInDb, activeArticleTalkMessages]);
+
+  const relatedArticlesForCurrent = useMemo(() => {
+    if (!currentArticleBase) return [];
+    const currentCats = new Set(currentArticleBase.categories ?? []);
+    const currentSubs = new Set(currentArticleBase.subcategories ?? []);
+    return articles
+      .filter((candidate) => candidate.id !== currentArticleBase.id)
+      .map((candidate) => {
+        let score = 0;
+        if (candidate.portal === currentArticleBase.portal) score += 5;
+        for (const sub of candidate.subcategories ?? []) {
+          if (currentSubs.has(sub)) score += 4;
+        }
+        for (const cat of candidate.categories ?? []) {
+          if (currentCats.has(cat)) score += 3;
+        }
+        if (
+          currentArticleBase.articleType &&
+          candidate.articleType === currentArticleBase.articleType
+        ) {
+          score += 1;
+        }
+        return { candidate, score };
+      })
+      .filter((entry) => entry.score > 0)
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return (b.candidate.updatedAt || '').localeCompare(a.candidate.updatedAt || '');
+      })
+      .slice(0, 4)
+      .map((entry) => entry.candidate);
+  }, [articles, currentArticleBase]);
 
   const currentArticleMetric = useMemo<ArticleMetricRecord | null>(() => {
     if (!currentArticleBase) return null;
@@ -1012,6 +1093,13 @@ export default function App() {
 
   const navigateExitAdmin = () => {
     handleNavigateHome();
+  };
+
+  const handleOpenAdmin = () => {
+    pushRoutePath('/admin');
+    setIsAdminRoute(true);
+    setAdminInspectingArticle(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const handleOpenArticle = (
@@ -2529,21 +2617,25 @@ export default function App() {
           </div>
         )}
 
-        <NewArticleModal
-          isOpen={isNewModalOpen}
-          initialDraftTitle={draftArticleTitle}
-          initialPortal={draftArticlePortal}
-          isAdminSession={true}
-          isSignedIn={Boolean(firebaseUser?.emailVerified)}
-          userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
-          onSignIn={handleSignInWithGoogle}
-          existingArticles={articles}
-          members={members}
-          activeMemberName={activeMemberName}
-          settings={settings}
-          onClose={closeNewArticleModal}
-          onSubmitNewArticle={handleSubmitNewArticle}
-        />
+        {isNewModalOpen && (
+          <Suspense fallback={null}>
+            <NewArticleModal
+              isOpen={isNewModalOpen}
+              initialDraftTitle={draftArticleTitle}
+              initialPortal={draftArticlePortal}
+              isAdminSession={true}
+              isSignedIn={Boolean(firebaseUser?.emailVerified)}
+              userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
+              onSignIn={handleSignInWithGoogle}
+              existingArticles={articles}
+              members={members}
+              activeMemberName={activeMemberName}
+              settings={settings}
+              onClose={closeNewArticleModal}
+              onSubmitNewArticle={handleSubmitNewArticle}
+            />
+          </Suspense>
+        )}
         <OfflineIndicator />
       </>
     );
@@ -2570,6 +2662,17 @@ export default function App() {
           onOpenSearch={(q) => handleNavigateSearch(q ?? '')}
           onOpenNewArticle={(opts) => openNewArticleModal(opts)}
           onToggleMobileSidebar={() => setIsMobileSidebarOpen((v) => !v)}
+          bookmarkedIds={bookmarkedIds}
+          onRemoveBookmark={removeBookmark}
+          onClearBookmarks={clearBookmarks}
+          isSignedIn={Boolean(firebaseUser?.emailVerified)}
+          isAdmin={isAdmin}
+          userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
+          userEmail={firebaseUser?.email}
+          onSignIn={handleSignInWithGoogle}
+          onSignOut={handleSignOut}
+          onOpenContributions={handleNavigateContributions}
+          onOpenAdmin={isAdmin ? handleOpenAdmin : undefined}
         />
       )}
 
@@ -2652,122 +2755,156 @@ export default function App() {
             />
           )}
 
-          {publicPage === 'about' && (
-            <AboutEncyclopediaView
-              articles={articles}
-              mediaGalleryCount={mediaGallery.length}
-              settings={settings}
-              onNavigateHome={handleNavigateHome}
-              onOpenDirectory={handleOpenDirectory}
-              onSelectPortal={(portal) => handleSelectPortal(portal)}
-              onOpenNewArticle={() => openNewArticleModal()}
-            />
-          )}
-
-          {publicPage === 'search' && (
-            <AdvancedSearchView
-              articles={articles}
-              initialQuery={searchQuery}
-              onQueryChange={(q) => {
-                setSearchQuery(q);
-                pushRoutePath(getSearchPath(q), true);
-              }}
-              onSelectArticle={(id) => handleOpenArticle(id, 'read')}
-              onOpenPortal={(portal) => handleSelectPortal(portal)}
-              onProposeNewArticle={(title) => openNewArticleModal({ initialTitle: title })}
-            />
-          )}
-
-          {publicPage === 'legal' && (
-            <LegalPoliciesView
-              onGoHome={handleNavigateHome}
-              onGoAbout={handleNavigateAbout}
-            />
-          )}
-
-          {publicPage === 'contributions' && (
-            <ContributorProfileView
-              currentUser={firebaseUser}
-              activeMemberName={activeMemberName}
-              isModerator={isAdmin}
-              articles={articles}
-              pendingRevisions={pendingRevisions}
-              reviewLog={reviewLog}
-              onSignIn={handleSignInWithGoogle}
-              onSelectArticle={(id) => handleOpenArticle(id, 'read')}
-              onProposeNewArticle={() => openNewArticleModal()}
-              onGoHome={handleNavigateHome}
-            />
-          )}
-
-          {publicPage === 'sitemap' && (
-            isAdmin ? (
-              <SitemapView
+          <Suspense
+            fallback={
+              <div className="py-20 flex flex-col items-center justify-center gap-2.5 text-[#54595d]">
+                <Loader2 className="w-6 h-6 animate-spin text-[#3366cc]" aria-hidden="true" />
+                <span className="text-xs font-medium">
+                  {isEn ? 'Loading section…' : 'جارٍ تحميل القسم...'}
+                </span>
+              </div>
+            }
+          >
+            {publicPage === 'about' && (
+              <AboutEncyclopediaView
                 articles={articles}
+                mediaGalleryCount={mediaGallery.length}
+                settings={settings}
                 onNavigateHome={handleNavigateHome}
                 onOpenDirectory={handleOpenDirectory}
-                onOpenSearch={() => handleNavigateSearch('')}
-                onNavigateAbout={handleNavigateAbout}
-                onNavigateLegal={handleNavigateLegal}
                 onSelectPortal={(portal) => handleSelectPortal(portal)}
-                onSelectArticle={(id) => handleOpenArticle(id, 'read')}
+                onOpenNewArticle={() => openNewArticleModal()}
               />
-            ) : (
-              <div className="max-w-lg mx-auto my-12 bg-white border border-[#a2a9b1] rounded p-6 sm:p-8 text-center space-y-4">
-                <div className="w-12 h-12 mx-auto rounded-full bg-[#eaf3ff] text-[#1a365d] flex items-center justify-center">
-                  <ShieldCheck className="w-6 h-6" aria-hidden="true" />
-                </div>
-                <div className="space-y-1.5">
-                  <h1 className="wiki-title text-2xl font-bold text-[#202122]">
-                    {isEn ? 'Protected Admin Page' : 'صفحة إدارية محمية'}
-                  </h1>
-                  <p className="text-xs sm:text-sm text-[#54595d] leading-relaxed">
-                    {isEn
-                      ? 'The interactive Sitemap management page is restricted to verified Wiki Feyli administrators.'
-                      : 'صفحة إدارة خريطة الموقع وفهرس الأرشفة محمية ومحصورة بمشرفي موسوعة ويكي فيلي المعتمدين فقط.'}
-                  </p>
-                </div>
+            )}
 
-                {!firebaseUser ? (
-                  <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
-                    <button
-                      type="button"
-                      disabled={isSigningIn}
-                      onClick={handleSignInWithGoogle}
-                      className="px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] disabled:opacity-60 text-white text-xs font-bold rounded-xs inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <LogIn className="w-4 h-4" aria-hidden="true" />
-                      <span>
-                        {isEn ? 'Sign in as Administrator' : 'تسجيل الدخول بحساب المشرف'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleNavigateHome}
-                      className="px-4 py-2 bg-[#f8f9fa] hover:bg-[#eaecf0] text-[#202122] border border-[#a2a9b1] text-xs font-semibold rounded-xs cursor-pointer"
-                    >
-                      {isEn ? 'Return to Home' : 'العودة إلى الرئيسية'}
-                    </button>
+            {publicPage === 'search' && (
+              <AdvancedSearchView
+                articles={articles}
+                initialQuery={searchQuery}
+                onQueryChange={(q) => {
+                  setSearchQuery(q);
+                  pushRoutePath(getSearchPath(q), true);
+                }}
+                onSelectArticle={(id) => handleOpenArticle(id, 'read')}
+                onOpenPortal={(portal) => handleSelectPortal(portal)}
+                onProposeNewArticle={(title) => openNewArticleModal({ initialTitle: title })}
+              />
+            )}
+
+            {publicPage === 'legal' && (
+              <LegalPoliciesView
+                onGoHome={handleNavigateHome}
+                onGoAbout={handleNavigateAbout}
+              />
+            )}
+
+            {publicPage === 'contributions' && (
+              <ContributorProfileView
+                currentUser={firebaseUser}
+                activeMemberName={activeMemberName}
+                isModerator={isAdmin}
+                articles={articles}
+                pendingRevisions={pendingRevisions}
+                reviewLog={reviewLog}
+                onSignIn={handleSignInWithGoogle}
+                onSelectArticle={(id) => handleOpenArticle(id, 'read')}
+                onProposeNewArticle={() => openNewArticleModal()}
+                onGoHome={handleNavigateHome}
+              />
+            )}
+
+            {publicPage === 'sitemap' && (
+              isAdmin ? (
+                <SitemapView
+                  articles={articles}
+                  onNavigateHome={handleNavigateHome}
+                  onOpenDirectory={handleOpenDirectory}
+                  onOpenSearch={() => handleNavigateSearch('')}
+                  onNavigateAbout={handleNavigateAbout}
+                  onNavigateLegal={handleNavigateLegal}
+                  onSelectPortal={(portal) => handleSelectPortal(portal)}
+                  onSelectArticle={(id) => handleOpenArticle(id, 'read')}
+                />
+              ) : (
+                <div className="max-w-lg mx-auto my-12 bg-white border border-[#a2a9b1] rounded p-6 sm:p-8 text-center space-y-4">
+                  <div className="w-12 h-12 mx-auto rounded-full bg-[#eaf3ff] text-[#1a365d] flex items-center justify-center">
+                    <ShieldCheck className="w-6 h-6" aria-hidden="true" />
                   </div>
-                ) : (
-                  <div className="space-y-3 pt-1">
-                    <p className="text-xs text-[#b32424] bg-red-50 border border-red-200 rounded-xs px-3 py-2">
+                  <div className="space-y-1.5">
+                    <h1 className="wiki-title text-2xl font-bold text-[#202122]">
+                      {isEn ? 'Protected Admin Page' : 'صفحة إدارية محمية'}
+                    </h1>
+                    <p className="text-xs sm:text-sm text-[#54595d] leading-relaxed">
                       {isEn
-                        ? `The signed-in account (${firebaseUser.email}) does not have administrator privileges.`
-                        : `الحساب الحالي (${firebaseUser.email}) لا يملك صلاحية الإشراف للوصول إلى هذه الصفحة.`}
+                        ? 'The interactive Sitemap management page is restricted to verified Wiki Feyli administrators.'
+                        : 'صفحة إدارة خريطة الموقع وفهرس الأرشفة محمية ومحصورة بمشرفي موسوعة ويكي فيلي المعتمدين فقط.'}
                     </p>
-                    <button
-                      type="button"
-                      onClick={handleNavigateHome}
-                      className="px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs font-bold rounded-xs cursor-pointer"
-                    >
-                      {isEn ? 'Return to Home' : 'العودة إلى الصفحة الرئيسية'}
-                    </button>
                   </div>
-                )}
-              </div>
-            )
-          )}
+
+                  {!firebaseUser ? (
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        disabled={isSigningIn}
+                        onClick={handleSignInWithGoogle}
+                        className="px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] disabled:opacity-60 text-white text-xs font-bold rounded-xs inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <LogIn className="w-4 h-4" aria-hidden="true" />
+                        <span>
+                          {isEn ? 'Sign in as Administrator' : 'تسجيل الدخول بحساب المشرف'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleNavigateHome}
+                        className="px-4 py-2 bg-[#f8f9fa] hover:bg-[#eaecf0] text-[#202122] border border-[#a2a9b1] text-xs font-semibold rounded-xs cursor-pointer"
+                      >
+                        {isEn ? 'Return to Home' : 'العودة إلى الرئيسية'}
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 pt-1">
+                      <p className="text-xs text-[#b32424] bg-red-50 border border-red-200 rounded-xs px-3 py-2">
+                        {isEn
+                          ? `The signed-in account (${firebaseUser.email}) does not have administrator privileges.`
+                          : `الحساب الحالي (${firebaseUser.email}) لا يملك صلاحية الإشراف للوصول إلى هذه الصفحة.`}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleNavigateHome}
+                        className="px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs font-bold rounded-xs cursor-pointer"
+                      >
+                        {isEn ? 'Return to Home' : 'العودة إلى الصفحة الرئيسية'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )
+            )}
+
+            {publicPage === 'directory' && (
+              <DirectoryView
+                articles={articles}
+                mediaGalleryItems={mediaGallery}
+                activeMemberName={activeMemberName}
+                focusedMapArticleId={focusedMapArticleId}
+                pendingRevisions={pendingRevisions}
+                selectedPortal={selectedPortal}
+                onSelectPortal={handleSelectPortal}
+                selectedCategory={selectedCategory}
+                onSelectCategory={handleSelectDirectoryCategory}
+                selectedSubcategory={selectedSubcategory}
+                onSelectSubcategory={handleSelectDirectorySubcategory}
+                isAdminSession={isAdmin}
+                onNavigateHome={handleNavigateHome}
+                onOpenArticle={(id) => handleOpenArticle(id, 'read')}
+                onOpenPageControl={(id) => handleOpenArticle(id, 'control')}
+                onOpenNewArticle={(opts) => openNewArticleModal(opts)}
+                onSaveMediaItem={isAdmin ? handleSaveMediaItem : undefined}
+                onDeleteMediaItem={isAdmin ? handleDeleteMediaItem : undefined}
+              />
+            )}
+          </Suspense>
 
           {publicPage === 'not-found' && (
             <NotFoundView
@@ -2775,29 +2912,6 @@ export default function App() {
               onGoHome={handleNavigateHome}
               onOpenSearch={(q) => handleNavigateSearch(q ?? '')}
               onOpenPortal={(portal) => handleSelectPortal(portal)}
-            />
-          )}
-
-          {publicPage === 'directory' && (
-            <DirectoryView
-              articles={articles}
-              mediaGalleryItems={mediaGallery}
-              activeMemberName={activeMemberName}
-              focusedMapArticleId={focusedMapArticleId}
-              pendingRevisions={pendingRevisions}
-              selectedPortal={selectedPortal}
-              onSelectPortal={handleSelectPortal}
-              selectedCategory={selectedCategory}
-              onSelectCategory={handleSelectDirectoryCategory}
-              selectedSubcategory={selectedSubcategory}
-              onSelectSubcategory={handleSelectDirectorySubcategory}
-              isAdminSession={isAdmin}
-              onNavigateHome={handleNavigateHome}
-              onOpenArticle={(id) => handleOpenArticle(id, 'read')}
-              onOpenPageControl={(id) => handleOpenArticle(id, 'control')}
-              onOpenNewArticle={(opts) => openNewArticleModal(opts)}
-              onSaveMediaItem={isAdmin ? handleSaveMediaItem : undefined}
-              onDeleteMediaItem={isAdmin ? handleDeleteMediaItem : undefined}
             />
           )}
 
@@ -2827,6 +2941,10 @@ export default function App() {
                 setIsFocusedReading(next);
                 if (next) setIsMobileSidebarOpen(false);
               }}
+              isBookmarked={isBookmarked(currentArticle.id)}
+              onToggleBookmark={() => toggleBookmark(currentArticle.id)}
+              relatedArticles={relatedArticlesForCurrent}
+              onSelectArticle={(id) => handleOpenArticle(id, 'read')}
               isSignedIn={Boolean(firebaseUser?.emailVerified)}
               userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
               onSignIn={handleSignInWithGoogle}
@@ -2950,21 +3068,27 @@ export default function App() {
         />
       )}
 
-      <NewArticleModal
-        isOpen={isNewModalOpen}
-        initialDraftTitle={draftArticleTitle}
-        initialPortal={draftArticlePortal}
-        isAdminSession={isAdmin}
-        isSignedIn={Boolean(firebaseUser?.emailVerified)}
-        userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
-        onSignIn={handleSignInWithGoogle}
-        existingArticles={articles}
-        members={members}
-        activeMemberName={activeMemberName}
-        settings={settings}
-        onClose={closeNewArticleModal}
-        onSubmitNewArticle={handleSubmitNewArticle}
-      />
+      <BackToTopButton compactBottom={focusReadingActive} />
+
+      {isNewModalOpen && (
+        <Suspense fallback={null}>
+          <NewArticleModal
+            isOpen={isNewModalOpen}
+            initialDraftTitle={draftArticleTitle}
+            initialPortal={draftArticlePortal}
+            isAdminSession={isAdmin}
+            isSignedIn={Boolean(firebaseUser?.emailVerified)}
+            userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
+            onSignIn={handleSignInWithGoogle}
+            existingArticles={articles}
+            members={members}
+            activeMemberName={activeMemberName}
+            settings={settings}
+            onClose={closeNewArticleModal}
+            onSubmitNewArticle={handleSubmitNewArticle}
+          />
+        </Suspense>
+      )}
 
       <OfflineIndicator />
     </div>

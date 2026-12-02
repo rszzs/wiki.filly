@@ -1,13 +1,20 @@
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Bookmark,
   BookOpen,
   FilePlus2,
   Globe,
+  History,
+  LogIn,
+  LogOut,
   Menu,
   Moon,
   Search,
+  ShieldCheck,
   Sparkles,
   Sun,
+  Trash2,
+  User,
   X
 } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -39,6 +46,17 @@ interface HeaderProps {
   onOpenSearch?: (query?: string) => void;
   onOpenNewArticle: (opts?: { initialTitle?: string; initialPortal?: WikiPortal } | string) => void;
   onToggleMobileSidebar: () => void;
+  bookmarkedIds?: string[];
+  onRemoveBookmark?: (id: string) => void;
+  onClearBookmarks?: () => void;
+  isSignedIn?: boolean;
+  isAdmin?: boolean;
+  userDisplayName?: string | null;
+  userEmail?: string | null;
+  onSignIn?: () => void;
+  onSignOut?: () => void;
+  onOpenContributions?: () => void;
+  onOpenAdmin?: () => void;
 }
 
 const normalizeSearchText = (value: string): string =>
@@ -60,7 +78,18 @@ export function Header({
   onSelectArticle,
   onOpenSearch,
   onOpenNewArticle,
-  onToggleMobileSidebar
+  onToggleMobileSidebar,
+  bookmarkedIds = [],
+  onRemoveBookmark,
+  onClearBookmarks,
+  isSignedIn = false,
+  isAdmin = false,
+  userDisplayName,
+  userEmail,
+  onSignIn,
+  onSignOut,
+  onOpenContributions,
+  onOpenAdmin
 }: HeaderProps) {
   const { lang, isEn, isRtl, toggleLang } = useLanguage();
   const brand = getSiteBrand(lang, settings.siteName, settings.siteSubtitle);
@@ -71,10 +100,22 @@ export function Header({
   const [query, setQuery] = useState('');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+  const [isBookmarksOpen, setIsBookmarksOpen] = useState(false);
+  const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const desktopSearchRef = useRef<HTMLDivElement>(null);
   const mobileSearchRef = useRef<HTMLDivElement>(null);
   const mobileInputRef = useRef<HTMLInputElement>(null);
+  const bookmarksRef = useRef<HTMLDivElement>(null);
+  const accountRef = useRef<HTMLDivElement>(null);
+
+  const bookmarkedArticles = useMemo(() => {
+    if (bookmarkedIds.length === 0) return [];
+    const byId = new Map(articles.map((a) => [a.id, a]));
+    return bookmarkedIds
+      .map((id) => byId.get(id))
+      .filter((a): a is Article => Boolean(a));
+  }, [articles, bookmarkedIds]);
 
   const trimmedQuery = query.trim();
   const normalizedQuery = useMemo(() => normalizeSearchText(trimmedQuery), [trimmedQuery]);
@@ -148,6 +189,12 @@ export function Header({
       const insideMobile = mobileSearchRef.current?.contains(target);
       if (!insideDesktop && !insideMobile) {
         setIsDropdownOpen(false);
+      }
+      if (!bookmarksRef.current?.contains(target)) {
+        setIsBookmarksOpen(false);
+      }
+      if (!accountRef.current?.contains(target)) {
+        setIsAccountOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutsideClick);
@@ -476,6 +523,203 @@ export function Header({
               <Moon className="w-4 h-4 text-[#54595d]" aria-hidden="true" />
             )}
           </button>
+
+          {/* Saved Reading List (Bookmarks) */}
+          <div ref={bookmarksRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setIsBookmarksOpen((v) => !v);
+                setIsAccountOpen(false);
+              }}
+              aria-expanded={isBookmarksOpen}
+              aria-label={isEn ? 'Saved reading list' : 'المقالات المحفوظة للقراءة لاحقاً'}
+              title={isEn ? 'Saved reading list' : 'المقالات المحفوظة للقراءة لاحقاً'}
+              className="relative inline-flex items-center justify-center w-9 h-9 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs transition cursor-pointer shrink-0"
+            >
+              <Bookmark
+                className={`w-4 h-4 ${
+                  bookmarkedArticles.length > 0 ? 'text-[#3366cc] fill-[#3366cc]/20' : 'text-[#54595d]'
+                }`}
+                aria-hidden="true"
+              />
+              {bookmarkedArticles.length > 0 && (
+                <span className="absolute -top-1.5 -end-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#3366cc] text-white font-mono-tabular text-[10px] font-bold flex items-center justify-center leading-none">
+                  {bookmarkedArticles.length}
+                </span>
+              )}
+            </button>
+
+            {isBookmarksOpen && (
+              <div className="absolute end-0 mt-1.5 w-72 sm:w-80 bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 rounded-xs shadow-lg z-50 overflow-hidden">
+                <div className="px-3.5 py-2.5 bg-[#f8f9fa] dark:bg-slate-800/80 border-b border-[#eaecf0] dark:border-slate-700 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#202122] dark:text-slate-100">
+                    <Bookmark className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
+                    <span>{isEn ? 'Reading List' : 'القراءة لاحقاً'}</span>
+                    <span className="font-mono-tabular text-[11px] text-[#54595d] dark:text-slate-400">
+                      ({bookmarkedArticles.length})
+                    </span>
+                  </div>
+                  {bookmarkedArticles.length > 0 && onClearBookmarks && (
+                    <button
+                      type="button"
+                      onClick={onClearBookmarks}
+                      className="text-[11px] text-[#b32424] hover:underline font-medium cursor-pointer"
+                    >
+                      {isEn ? 'Clear all' : 'مسح الكل'}
+                    </button>
+                  )}
+                </div>
+
+                {bookmarkedArticles.length === 0 ? (
+                  <div className="p-5 text-center space-y-1.5 text-xs text-[#54595d] dark:text-slate-400">
+                    <Bookmark className="w-5 h-5 mx-auto text-[#a2a9b1]" aria-hidden="true" />
+                    <p className="font-semibold text-[#202122] dark:text-slate-200">
+                      {isEn ? 'No saved articles yet' : 'لا توجد مقالات محفوظة بعد'}
+                    </p>
+                    <p className="text-[11px] leading-relaxed">
+                      {isEn
+                        ? 'Tap "Save" inside any article to build your personal reading list.'
+                        : 'اضغط على زر «حفظ» داخل أي مقالة لتكوين قائمة قراءتك الخاصة.'}
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="max-h-72 overflow-y-auto divide-y divide-[#eaecf0] dark:divide-slate-800">
+                    {bookmarkedArticles.map((art) => {
+                      const loc = getLocalizedArticle(art, lang);
+                      return (
+                        <li
+                          key={art.id}
+                          className="flex items-center gap-2 px-3 py-2.5 hover:bg-[#f8f9fa] dark:hover:bg-slate-800/60"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onSelectArticle(art.id);
+                              setIsBookmarksOpen(false);
+                            }}
+                            className="flex-1 min-w-0 text-start cursor-pointer"
+                          >
+                            <div className="text-xs font-bold text-[#202122] dark:text-slate-100 hover:text-[#3366cc] truncate">
+                              {loc.name}
+                            </div>
+                            <div className="text-[11px] text-[#54595d] dark:text-slate-400 truncate">
+                              {loc.portalLabel}
+                            </div>
+                          </button>
+                          {onRemoveBookmark && (
+                            <button
+                              type="button"
+                              onClick={() => onRemoveBookmark(art.id)}
+                              aria-label={isEn ? 'Remove bookmark' : 'إزالة من المحفوظات'}
+                              className="p-1 text-[#72777d] hover:text-[#b32424] cursor-pointer shrink-0"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Sign In / User Account Menu */}
+          {(onSignIn || isSignedIn) && (
+            <div ref={accountRef} className="relative">
+              {!isSignedIn ? (
+                <button
+                  type="button"
+                  onClick={onSignIn}
+                  aria-label={isEn ? 'Sign in with Google' : 'تسجيل الدخول'}
+                  title={isEn ? 'Sign in with Google' : 'تسجيل الدخول بحساب Google'}
+                  className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <LogIn className="w-3.5 h-3.5 text-[#3366cc] shrink-0" aria-hidden="true" />
+                  <span className="hidden lg:inline">
+                    {isEn ? 'Sign in' : 'تسجيل الدخول'}
+                  </span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAccountOpen((v) => !v);
+                      setIsBookmarksOpen(false);
+                    }}
+                    aria-expanded={isAccountOpen}
+                    aria-label={isEn ? 'Account menu' : 'قائمة الحساب'}
+                    title={userDisplayName || userEmail || (isEn ? 'My Account' : 'حسابي')}
+                    className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 bg-[#eaf3ff] hover:bg-[#dcebff] text-[#1d4ed8] border border-[#93b4f0] rounded-xs text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <User className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span className="hidden lg:inline max-w-[100px] truncate">
+                      {userDisplayName || (isEn ? 'Account' : 'حسابي')}
+                    </span>
+                  </button>
+
+                  {isAccountOpen && (
+                    <div className="absolute end-0 mt-1.5 w-60 bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 rounded-xs shadow-lg z-50 overflow-hidden text-xs">
+                      <div className="px-3.5 py-2.5 bg-[#f8f9fa] dark:bg-slate-800/80 border-b border-[#eaecf0] dark:border-slate-700">
+                        <div className="font-bold text-[#202122] dark:text-slate-100 truncate">
+                          {userDisplayName || (isEn ? 'Verified Contributor' : 'مساهم موثّق')}
+                        </div>
+                        {userEmail && (
+                          <div className="text-[11px] text-[#54595d] dark:text-slate-400 truncate mt-0.5">
+                            {userEmail}
+                          </div>
+                        )}
+                      </div>
+                      <div className="py-1">
+                        {onOpenContributions && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsAccountOpen(false);
+                              onOpenContributions();
+                            }}
+                            className="w-full px-3.5 py-2 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2 cursor-pointer"
+                          >
+                            <History className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
+                            <span>{isEn ? 'My Contributions' : 'مساهماتي'}</span>
+                          </button>
+                        )}
+                        {isAdmin && onOpenAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsAccountOpen(false);
+                              onOpenAdmin();
+                            }}
+                            className="w-full px-3.5 py-2 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#14866d] font-semibold flex items-center gap-2 cursor-pointer"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{isEn ? 'Admin Dashboard' : 'لوحة الإدارة'}</span>
+                          </button>
+                        )}
+                        {onSignOut && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsAccountOpen(false);
+                              onSignOut();
+                            }}
+                            className="w-full px-3.5 py-2 text-start hover:bg-red-50 dark:hover:bg-red-950/40 text-[#b32424] flex items-center gap-2 cursor-pointer border-t border-[#eaecf0] dark:border-slate-800 mt-1"
+                          >
+                            <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>{isEn ? 'Sign out' : 'تسجيل الخروج'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
 
           {/* Primary Contribute CTA (Tablet & Desktop) */}
           <button

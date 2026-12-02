@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   BadgeCheck,
+  Bookmark,
+  BookmarkCheck,
   BookMarked,
   BookOpen,
   Check,
@@ -160,6 +162,10 @@ interface ArticleViewProps {
   showViewsChart?: boolean;
   isFocusedReading?: boolean;
   onToggleFocusedReading?: (next: boolean) => void;
+  isBookmarked?: boolean;
+  onToggleBookmark?: () => void;
+  relatedArticles?: Article[];
+  onSelectArticle?: (articleId: string) => void;
   isSignedIn?: boolean;
   userDisplayName?: string | null;
   onSignIn?: () => void;
@@ -265,6 +271,10 @@ export function ArticleView({
   showViewsChart = false,
   isFocusedReading,
   onToggleFocusedReading,
+  isBookmarked = false,
+  onToggleBookmark,
+  relatedArticles = [],
+  onSelectArticle,
   isSignedIn = true,
   userDisplayName,
   onSignIn,
@@ -716,6 +726,43 @@ export function ArticleView({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
+              {onToggleBookmark && (
+                <button
+                  type="button"
+                  aria-pressed={isBookmarked}
+                  onClick={onToggleBookmark}
+                  className={`min-h-[34px] px-2.5 py-1 border rounded-xs text-[11px] font-bold inline-flex items-center gap-1 transition cursor-pointer whitespace-nowrap ${
+                    isBookmarked
+                      ? 'bg-[#eaf3ff] border-[#3366cc] text-[#1d4ed8] dark:bg-slate-800 dark:border-sky-500/60 dark:text-sky-300'
+                      : 'bg-white dark:bg-slate-800 hover:bg-[#eaf3ff] dark:hover:bg-slate-700 text-[#202122] dark:text-slate-100 border-[#c8ccd1] dark:border-slate-600'
+                  }`}
+                  title={
+                    isBookmarked
+                      ? isEn
+                        ? 'Remove from reading list'
+                        : 'إزالة من القراءة لاحقاً'
+                      : isEn
+                        ? 'Save to reading list'
+                        : 'حفظ للقراءة لاحقاً'
+                  }
+                >
+                  {isBookmarked ? (
+                    <BookmarkCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Bookmark className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline">
+                    {isBookmarked
+                      ? isEn
+                        ? 'Saved'
+                        : 'محفوظ'
+                      : isEn
+                        ? 'Save'
+                        : 'حفظ'}
+                  </span>
+                </button>
+              )}
+
               {isEn && localized.hasEnglishBody && (
                 <button
                   type="button"
@@ -1305,6 +1352,43 @@ export function ArticleView({
                 <Maximize2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 <span>{isEn ? 'Focus Mode' : 'القراءة المركزة'}</span>
               </button>
+
+              {onToggleBookmark && (
+                <button
+                  type="button"
+                  aria-pressed={isBookmarked}
+                  onClick={onToggleBookmark}
+                  className={`min-h-[32px] px-2.5 py-1 border rounded-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap wiki-no-print ${
+                    isBookmarked
+                      ? 'bg-[#eaf3ff] border-[#3366cc] text-[#1d4ed8] dark:bg-slate-800 dark:border-sky-500/60 dark:text-sky-300'
+                      : 'bg-white hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border-[#c8ccd1]'
+                  }`}
+                  title={
+                    isBookmarked
+                      ? isEn
+                        ? 'Saved in your reading list (click to remove)'
+                        : 'محفوظة في قائمة القراءة لاحقاً (انقر للإزالة)'
+                      : isEn
+                        ? 'Save article to your reading list'
+                        : 'حفظ المقالة للقراءة لاحقاً'
+                  }
+                >
+                  {isBookmarked ? (
+                    <BookmarkCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Bookmark className="w-3.5 h-3.5 text-[#3366cc] shrink-0" aria-hidden="true" />
+                  )}
+                  <span>
+                    {isBookmarked
+                      ? isEn
+                        ? 'Saved'
+                        : 'تم الحفظ'
+                      : isEn
+                        ? 'Save'
+                        : 'حفظ'}
+                  </span>
+                </button>
+              )}
 
               {isEn && localized.hasEnglishBody && (
                 <button
@@ -2536,6 +2620,72 @@ export function ArticleView({
           </article>
           </div>
           </div>
+
+          {/* مقالات ذات صلة (انظر أيضاً) */}
+          {!focusedReading && relatedArticles.length > 0 && onSelectArticle && (
+            <section
+              aria-labelledby="related-articles-heading"
+              className="pt-5 border-t border-[#eaecf0] space-y-3.5 wiki-no-print"
+            >
+              <div className="flex items-baseline justify-between gap-2">
+                <h2
+                  id="related-articles-heading"
+                  className="wiki-title text-xl font-bold text-[#202122] flex items-center gap-2"
+                >
+                  <BookOpen className="w-4 h-4 text-[#3366cc] shrink-0" aria-hidden="true" />
+                  <span>{isEn ? 'Related Articles' : 'مقالات ذات صلة (انظر أيضاً)'}</span>
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => onSelectPortal(article.portal)}
+                  className="text-xs font-semibold text-[#3366cc] hover:underline cursor-pointer whitespace-nowrap"
+                >
+                  {isEn
+                    ? `More in ${translatePortalLabel(article.portal, lang)}`
+                    : `المزيد في ${article.portal}`}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {relatedArticles.slice(0, 4).map((rel) => {
+                  const relLoc = getLocalizedArticle(rel, lang);
+                  return (
+                    <a
+                      key={rel.id}
+                      href={getArticlePath(rel.id)}
+                      onClick={(e) => {
+                        if (shouldHandleClientNavigation(e)) {
+                          e.preventDefault();
+                          onSelectArticle(rel.id);
+                        }
+                      }}
+                      className="group bg-[#f8f9fa] hover:bg-white border border-[#eaecf0] hover:border-[#3366cc] rounded-xs p-3.5 flex items-start gap-3 transition-colors"
+                    >
+                      <PortraitMedallion
+                        articleId={rel.id}
+                        initials={rel.initials}
+                        name={relLoc.name}
+                        tone={rel.accentTone}
+                        imageUrl={rel.imageUrl}
+                        size="sm"
+                      />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-[11px] font-medium text-[#14866d] truncate">
+                          {relLoc.portalLabel}
+                        </div>
+                        <h3 className="font-bold text-xs sm:text-[13px] text-[#202122] group-hover:text-[#3366cc] leading-snug line-clamp-2">
+                          {relLoc.name}
+                        </h3>
+                        <p className="text-[11px] text-[#54595d] line-clamp-2 leading-relaxed">
+                          {relLoc.subtitle || relLoc.field}
+                        </p>
+                      </div>
+                    </a>
+                  );
+                })}
+              </div>
+            </section>
+          )}
 
           {/* مكون Recharts المرئي لعدد المشاهدات اليومية للمقالة خلال آخر 7 أيام — حصرياً في لوحة التحكم */}
           {!focusedReading && showViewsChart && (

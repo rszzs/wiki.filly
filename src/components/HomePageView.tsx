@@ -187,30 +187,30 @@ export function HomePageView({
     if (isEn) {
       return [
         {
-          articleId: 'jaafar-abdul-karim-al-asadi',
+          articleId: 'shorja-baghdad-feyli-market',
           text: 'Baghdad’s historic Shorja Market and Al-Kifah Street were major commercial hubs built and shaped by Feyli Kurdish merchants during the 19th and 20th centuries.'
         },
         {
-          articleId: 'feyli-dialect-linguistics',
+          articleId: 'feyli-language-dictionary',
           text: 'The Feyli Kurdish dialect preserves archaic linguistic roots linking Southern Kurdish communities across Baghdad, Diyala, Wasit, and Ilam.'
         },
         {
-          articleId: 'iraqi-high-tribunal-feyli-genocide-2010',
+          articleId: 'feyli-genocide-judicial-recognition',
           text: 'In November 2010, the Iraqi High Tribunal officially recognized the forced deportation and persecution of Feyli Kurds as a crime of genocide.'
         }
       ];
     }
     return [
       {
-        articleId: 'shorja-market-baghdad',
+        articleId: 'shorja-baghdad-feyli-market',
         text: 'سوق الشورجة وشارع الكفاح في بغداد شكّلا مركزاً تاريخياً رائداً للتجارة والصناعة التي أسهم في بنائها التجار الكرد الفيليون منذ القرن التاسع عشر.'
       },
       {
-        articleId: 'feyli-dialect-linguistics',
+        articleId: 'feyli-language-dictionary',
         text: 'اللهجة الكردية الفيلية تحتفظ بجذور لغوية عريقة تربط الامتداد الثقافي والاجتماعي بين بغداد وديالى وواسط وإيلام ومناطق زاغروس.'
       },
       {
-        articleId: 'iraqi-high-tribunal-feyli-genocide-2010',
+        articleId: 'feyli-genocide-judicial-recognition',
         text: 'أصدرت المحكمة الجنائية العراقية العليا في تشرين الثاني 2010 قراراً تاريخياً اعترف رسمياً بأن جرائم التهجير القسري بحق الكرد الفيليين تُعد إبادة جماعية.'
       }
     ];
