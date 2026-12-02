@@ -20,27 +20,32 @@
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ويكي فيلي" />
     <meta property="og:locale" content="ar_IQ" />
+    <meta property="og:locale:alternate" content="sdh_IQ" />
+    <meta property="og:locale:alternate" content="en_US" />
     <meta property="og:title" content="ويكي فيلي — الموسوعة الحرة للأكراد الفيليين" />
     <meta
       property="og:description"
-      content="موسوعة توثيقية حرة شاملة لتراث وتاريخ وأعلام وعشائر ومدن الأكراد الفيليين."
+      content="موسوعة توثيقية حرة شاملة لتراث وتاريخ وأعلام وعشائر ومدن الأكراد الفيليين بالعربية والكردية الجنوبية والإنجليزية."
     />
     <meta property="og:image" content="/assets/images/baghdad_shorja_bazaar_1795647836203.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="ويكي فيلي — الموسوعة التوثيقية الحرة للأكراد الفيليين" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="ويكي فيلي — الموسوعة الحرة للأكراد الفيليين" />
     <meta
       name="twitter:description"
-      content="موسوعة توثيقية حرة شاملة لتراث وتاريخ وأعلام وعشائر ومدن الأكراد الفيليين."
+      content="موسوعة توثيقية حرة شاملة لتراث وتاريخ وأعلام وعشائر ومدن الأكراد الفيليين بالعربية والكردية الجنوبية والإنجليزية."
     />
     <meta name="twitter:image" content="/assets/images/baghdad_shorja_bazaar_1795647836203.jpg" />
+    <meta name="twitter:image:alt" content="ويكي فيلي — الموسوعة التوثيقية الحرة للأكراد الفيليين" />
     <script type="application/ld+json" id="wiki-feyli-jsonld">
       {
         "@context": "https://schema.org",
         "@type": "WebSite",
         "name": "ويكي فيلي",
-        "alternateName": "الموسوعة التوثيقية الحرة للأكراد الفيليين",
-        "inLanguage": "ar",
+        "alternateName": ["الموسوعة التوثيقية الحرة للأكراد الفيليين", "ویکی فیلی — زانستنامەی ئازاد کوردەیل فیلی", "Wiki Feyli"],
+        "inLanguage": ["ar", "sdh", "en"],
         "description": "موسوعة توثيقية حرة شاملة لتراث وتاريخ وأعلام وعشائر ومدن الأكراد الفيليين."
       }
     </script>
@@ -60,6 +65,9 @@
           if (savedLang === 'en') {
             document.documentElement.lang = 'en';
             document.documentElement.dir = 'ltr';
+          } else if (savedLang === 'sdh') {
+            document.documentElement.lang = 'sdh';
+            document.documentElement.dir = 'rtl';
           }
         } catch (e) {}
       })();

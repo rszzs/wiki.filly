@@ -26,9 +26,11 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedArticle } from '../i18n/articleTranslations';
 import {
   getSiteBrand,
+  t3,
   translatePortalDescription,
   translatePortalLabel
 } from '../i18n/translations';
+import { resolvePreviewThumbnail } from '../utils/previewThumbnails';
 import {
   Article,
   HERITAGE_QUOTE_THEMES,
@@ -184,7 +186,7 @@ export function HomePageView({
   }, [articles, featuredArticle, notablePersonalities]);
 
   const didYouKnowItems = useMemo(() => {
-    if (isEn) {
+    if (lang === 'en') {
       return [
         {
           articleId: 'shorja-baghdad-feyli-market',
@@ -197,6 +199,22 @@ export function HomePageView({
         {
           articleId: 'feyli-genocide-judicial-recognition',
           text: 'In November 2010, the Iraqi High Tribunal officially recognized the forced deportation and persecution of Feyli Kurds as a crime of genocide.'
+        }
+      ];
+    }
+    if (lang === 'sdh') {
+      return [
+        {
+          articleId: 'shorja-baghdad-feyli-market',
+          text: 'بازاڕ شۆرجە و شەقام کیفاح لە بەغدا لە سەدەی نۆزدەهەمەوە ناوەندێگ گرنگ بازرگانی بوون کە بازرگانەیل کورد فیلی بنیادیان نایە.'
+        },
+        {
+          articleId: 'feyli-language-dictionary',
+          text: 'شێوەزاری کوردیی خوارگ (فیلی) ڕیشەی کۆن زمانی پاراستووە کە بەغدا و دیالە و واست و ئیلام و ناوچەیل زاگرۆس پێکەوە گرێ دێد.'
+        },
+        {
+          articleId: 'feyli-genocide-judicial-recognition',
+          text: 'دادگای باڵای تاوانەیل عێراق لە تشرینی دووەمی ٢٠١٠ وە فەرمی ڕاگەیاند کە کۆچپێکردنی زۆرەملێی کوردەیل فیلی تاوانی جینۆسایدە.'
         }
       ];
     }
@@ -214,7 +232,7 @@ export function HomePageView({
         text: 'أصدرت المحكمة الجنائية العراقية العليا في تشرين الثاني 2010 قراراً تاريخياً اعترف رسمياً بأن جرائم التهجير القسري بحق الكرد الفيليين تُعد إبادة جماعية.'
       }
     ];
-  }, [isEn]);
+  }, [lang]);
 
   const openEditQuoteModal = () => {
     if (!quoteOfTheDay) return;
@@ -261,46 +279,57 @@ export function HomePageView({
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#14866d]">
             <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>
-              {isEn
-                ? 'Free Bilingual Historical & Cultural Archive'
-                : 'الموسوعة الحرة لتوثيق تاريخ وتراث وأعلام الكرد الفيليين'}
+              {t3(
+                lang,
+                'الموسوعة الحرة لتوثيق تاريخ وتراث وأعلام الكرد الفيليين',
+                'موسوعەی ئازاد ئەڕا بەڵگەنامەکردنی مێژوو و کەلەپوور و کەسایەتییەیل کورد فیلی',
+                'Free Trilingual Historical & Cultural Archive'
+              )}
             </span>
           </div>
 
           <h1 className="wiki-title text-3xl sm:text-4xl lg:text-[42px] font-bold text-[#202122] leading-[1.2] tracking-tight">
-            {isEn ? `Welcome to ${brand.name}` : `مرحباً بكم في ${brand.name}`}
+            {t3(
+              lang,
+              `مرحباً بكم في ${brand.name}`,
+              `بەخێر هاتین ئەڕا ${brand.name}`,
+              `Welcome to ${brand.name}`
+            )}
           </h1>
 
           <p className="text-sm sm:text-base text-[#54595d] leading-relaxed">
-            {isEn
-              ? 'An open, peer-reviewed digital archive preserving Feyli Kurdish biographies, historic cities, tribal lineages, legal records, and linguistic heritage.'
-              : 'مرجع موسوعي حر يوثّق السير الذاتية والمدن التاريخية والعشائر والوثائق الرسمية واللهجة والتراث الثقافي للأكراد الفيليين بمصادر معتمدة.'}
+            {t3(
+              lang,
+              'مرجع موسوعي حر يوثّق السير الذاتية والمدن التاريخية والعشائر والوثائق الرسمية واللهجة والتراث الثقافي للأكراد الفيليين بمصادر معتمدة.',
+              'سەرچاوەیەگ موسوعەیی ئازاد ئەڕا بەڵگەنامەکردنی ژیاننامەیل، شارەیل مێژوویی، عەشیرەتەیل، بەڵگەنامە فەرمییەیل و زمان کوردیی خوارگ (فیلی) وە سەرچاوەی باوەڕپێکریای.',
+              'An open, peer-reviewed digital archive preserving Feyli Kurdish biographies, historic cities, tribal lineages, legal records, and Southern Kurdish linguistic heritage.'
+            )}
           </p>
 
           {/* Compact unboxed metrics + 2 clear visitor actions */}
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1 text-xs sm:text-[13px] text-[#54595d]">
             <span>
               <strong className="font-mono-tabular text-[#202122] font-bold">{articles.length}</strong>{' '}
-              {isEn ? 'documented articles' : 'مقالة موثّقة'}
+              {t3(lang, 'مقالة موثّقة', 'وتار بەڵگەنامەکریای', 'documented articles')}
             </span>
             <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
             <span>
               <strong className="font-mono-tabular text-[#202122] font-bold">{WIKI_PORTALS.length}</strong>{' '}
-              {isEn ? 'thematic portals' : 'بوابات رئيسية'}
+              {t3(lang, 'بوابات رئيسية', 'دەروازەی سەرەکی', 'thematic portals')}
             </span>
             <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
             <span>
               <strong className="font-mono-tabular text-[#202122] font-bold">
                 {FEYLI_DICTIONARY_METADATA.totalWords}
               </strong>{' '}
-              {isEn ? 'Feyli lexical entries' : 'مفردة فيلية'}
+              {t3(lang, 'مفردة فيلية', 'وشەی فیلی', 'Feyli lexical entries')}
             </span>
           </div>
 
           {/* Smart Search Bar directly on the Home Page */}
           <form
             role="search"
-            aria-label={isEn ? 'Smart encyclopedia search' : 'البحث الذكي في الموسوعة'}
+            aria-label={t3(lang, 'البحث الذكي في الموسوعة', 'گەڕیانی زیرەک لە موسوعە', 'Smart encyclopedia search')}
             onSubmit={(e) => {
               e.preventDefault();
               if (!trimmedHomeQuery) return;
@@ -323,16 +352,18 @@ export function HomePageView({
                 type="search"
                 value={homeSearchQuery}
                 onChange={(e) => setHomeSearchQuery(e.target.value)}
-                placeholder={
-                  isEn
-                    ? 'Smart search across biographies, cities, tribes, or documents...'
-                    : 'ابحث ذكياً في الشخصيات، المدن، العشائر، أو الوثائق...'
-                }
-                aria-label={
-                  isEn
-                    ? 'Search encyclopedia articles'
-                    : 'ابحث عن مقالة في ويكي فيلي'
-                }
+                placeholder={t3(
+                  lang,
+                  'ابحث ذكياً في الشخصيات، المدن، العشائر، أو الوثائق...',
+                  'گەڕیانی زیرەک لە کەسایەتییەیل، شارەیل، عەشیرەتەیل یا بەڵگەنامەیل...',
+                  'Smart search across biographies, cities, tribes, or documents...'
+                )}
+                aria-label={t3(
+                  lang,
+                  'ابحث عن مقالة في ويكي فيلي',
+                  'لە وتارەیل ویکی فیلی بگەڕیە',
+                  'Search encyclopedia articles'
+                )}
                 className={`w-full min-h-[44px] py-2.5 bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 focus:border-[#3366cc] focus:outline-none rounded-xs text-sm text-[#202122] dark:text-slate-100 placeholder:text-[#72777d] transition ${
                   isRtl ? 'pr-10 pl-10' : 'pl-10 pr-10'
                 }`}
@@ -341,7 +372,7 @@ export function HomePageView({
                 <button
                   type="button"
                   onClick={() => setHomeSearchQuery('')}
-                  aria-label={isEn ? 'Clear search' : 'مسح البحث'}
+                  aria-label={t3(lang, 'مسح البحث', 'سڕینەوەی گەڕیان', 'Clear search')}
                   className={`absolute p-1.5 text-[#72777d] hover:text-[#202122] dark:hover:text-slate-200 cursor-pointer ${
                     isRtl ? 'left-2' : 'right-2'
                   }`}
@@ -362,9 +393,12 @@ export function HomePageView({
                 <div>
                   <div className="px-4 py-2.5 border-b border-[#eaecf0] dark:border-slate-800 flex items-center justify-between gap-2 text-xs text-[#54595d] dark:text-slate-400">
                     <span>
-                      {isEn
-                        ? `Smart search found ${smartSearch.results.length} matching article(s)`
-                        : `نتائج البحث الذكي (${smartSearch.results.length} مقالة مطابقة)`}
+                      {t3(
+                        lang,
+                        `نتائج البحث الذكي (${smartSearch.results.length} مقالة مطابقة)`,
+                        `ئەنجامەیل گەڕیانی زیرەک (${smartSearch.results.length} وتار گونجاو)`,
+                        `Smart search found ${smartSearch.results.length} matching article(s)`
+                      )}
                     </span>
                     {onOpenSearch && (
                       <button
@@ -372,7 +406,7 @@ export function HomePageView({
                         onClick={() => onOpenSearch(trimmedHomeQuery)}
                         className="text-[#3366cc] hover:underline font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
                       >
-                        <span>{isEn ? 'Advanced Search' : 'البحث المتقدم'}</span>
+                        <span>{t3(lang, 'البحث المتقدم', 'گەڕیانی پێشکەوتوو', 'Advanced Search')}</span>
                         <FlowArrow className="w-3.5 h-3.5" aria-hidden="true" />
                       </button>
                     )}
@@ -413,9 +447,13 @@ export function HomePageView({
                   {!smartSearch.exactMatchExists && trimmedHomeQuery.length >= 2 && (
                     <div className="px-4 py-3 border-t border-[#eaecf0] dark:border-slate-800 bg-[#f8f9fa] dark:bg-slate-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <p className="text-xs text-[#54595d] dark:text-slate-300 leading-relaxed">
-                        {isEn ? (
+                        {lang === 'en' ? (
                           <>
                             Looking for a dedicated entry on <strong className="text-[#202122] dark:text-white">"{trimmedHomeQuery}"</strong>? Help expand the encyclopedia by adding it.
+                          </>
+                        ) : lang === 'sdh' ? (
+                          <>
+                            وتارێگ تایبەت وە ناو <strong className="text-[#202122] dark:text-white">«{trimmedHomeQuery}»</strong> نەدۆزیایەو؟ بەشدار بە و ڕاستەوخۆ تۆماری بکە.
                           </>
                         ) : (
                           <>
@@ -434,7 +472,7 @@ export function HomePageView({
                         className="inline-flex items-center justify-center gap-1.5 min-h-[38px] px-3.5 py-1.5 bg-[#14866d] hover:bg-[#0f6b57] text-white text-xs font-bold rounded-xs transition cursor-pointer whitespace-nowrap shrink-0"
                       >
                         <FilePlus2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>{isEn ? 'Add Missing Article' : 'أضف المقال المفقود'}</span>
+                        <span>{t3(lang, 'أضف المقال المفقود', 'وتار ونبوو زێدە بکە', 'Add Missing Article')}</span>
                       </button>
                     </div>
                   )}
@@ -444,17 +482,23 @@ export function HomePageView({
                   <div className="space-y-1.5 min-w-0">
                     <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#14866d]">
                       <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                      <span>{isEn ? 'Missing Encyclopedia Entry' : 'مقال غير موثّق بعد'}</span>
+                      <span>{t3(lang, 'مقال غير موثّق بعد', 'وتار هێشتا نەنووسیایە', 'Missing Encyclopedia Entry')}</span>
                     </div>
                     <h2 className="text-sm sm:text-base font-bold text-[#202122] dark:text-slate-100">
-                      {isEn
-                        ? `No article found for "${trimmedHomeQuery}" yet`
-                        : `لم يُعثر على مقالة حول «${trimmedHomeQuery}» بعد`}
+                      {t3(
+                        lang,
+                        `لم يُعثر على مقالة حول «${trimmedHomeQuery}» بعد`,
+                        `هێشتا وتارێگ دەربارەی «${trimmedHomeQuery}» نەدۆزیایەو`,
+                        `No article found for "${trimmedHomeQuery}" yet`
+                      )}
                     </h2>
                     <p className="text-xs sm:text-[13px] text-[#54595d] dark:text-slate-400 leading-relaxed">
-                      {isEn
-                        ? 'Do you have historical notes, biographies, or reliable references about this topic? Start documenting it directly in Wiki Feyli.'
-                        : 'هل لديك معلومات أو مصادر موثوقة حول هذا الموضوع؟ يمكنك المبادرة بكتابته وتوثيقه مباشرة لإثراء موسوعة ويكي فيلي.'}
+                      {t3(
+                        lang,
+                        'هل لديك معلومات أو مصادر موثوقة حول هذا الموضوع؟ يمكنك المبادرة بكتابته وتوثيقه مباشرة لإثراء موسوعة ويكي فيلي.',
+                        'ئایا زانیاری یا سەرچاوەی باوەڕپێکریای دەربارەی ئێ بابەتە دیرید؟ دەتوانید ڕاستەوخۆ بینووسیت و لە ویکی فیلی تۆماری بکەیت.',
+                        'Do you have historical notes, biographies, or reliable references about this topic? Start documenting it directly in Wiki Feyli.'
+                      )}
                     </p>
                   </div>
 
@@ -469,7 +513,7 @@ export function HomePageView({
                     className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs sm:text-sm font-bold rounded-xs transition cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
                   >
                     <FilePlus2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>{isEn ? 'Add Missing Article' : 'أضف المقال المفقود'}</span>
+                    <span>{t3(lang, 'أضف المقال المفقود', 'وتار ونبوو زێدە بکە', 'Add Missing Article')}</span>
                   </button>
                 </div>
               )}
@@ -484,14 +528,20 @@ export function HomePageView({
             >
               <div className="space-y-1">
                 <h2 className="text-sm sm:text-base font-bold text-[#202122] dark:text-slate-100">
-                  {isEn
-                    ? 'No documented articles are available yet'
-                    : 'لا توجد مقالات منشورة حالياً في الموسوعة'}
+                  {t3(
+                    lang,
+                    'لا توجد مقالات منشورة حالياً في الموسوعة',
+                    'ئێستا هیچ وتارێگ بڵاوکریای لە موسوعەدا نییە',
+                    'No documented articles are available yet'
+                  )}
                 </h2>
                 <p className="text-xs sm:text-[13px] text-[#54595d] dark:text-slate-400 leading-relaxed">
-                  {isEn
-                    ? 'Be the first contributor to document a Feyli Kurdish biography, historic town, clan, or study.'
-                    : 'ابدأ الآن بإضافة أول مقالة موثقة لتأسيس أرشيف الشخصيات والمدن والعشائر والدراسات الفيلية.'}
+                  {t3(
+                    lang,
+                    'ابدأ الآن بإضافة أول مقالة موثقة لتأسيس أرشيف الشخصيات والمدن والعشائر والدراسات الفيلية.',
+                    'ئێستا دەست پێ بکە وە زێدەکردنی یەکەمین وتار بەڵگەنامەکریای ئەڕا ئەرشیڤی ویکی فیلی.',
+                    'Be the first contributor to document a Feyli Kurdish biography, historic town, clan, or study.'
+                  )}
                 </p>
               </div>
               <button
@@ -500,7 +550,7 @@ export function HomePageView({
                 className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs sm:text-sm font-bold rounded-xs transition cursor-pointer whitespace-nowrap shrink-0 self-start sm:self-center"
               >
                 <FilePlus2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{isEn ? 'Add Missing Article' : 'أضف المقال المفقود'}</span>
+                <span>{t3(lang, 'أضف المقال المفقود', 'وتار ونبوو زێدە بکە', 'Add Missing Article')}</span>
               </button>
             </div>
           )}
@@ -517,7 +567,7 @@ export function HomePageView({
               className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs sm:text-sm font-bold rounded-xs transition whitespace-nowrap"
             >
               <Compass className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{isEn ? 'Browse All Portals' : 'استكشف الفهرس والبوابات'}</span>
+              <span>{t3(lang, 'استكشف الفهرس والبوابات', 'گەشت لە پێڕست و دەروازەیل', 'Browse All Portals')}</span>
             </a>
 
             <button
@@ -526,7 +576,7 @@ export function HomePageView({
               className="inline-flex items-center justify-center gap-2 min-h-[42px] px-4 py-2 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] text-xs sm:text-sm font-semibold rounded-xs transition cursor-pointer whitespace-nowrap"
             >
               <FilePlus2 className="w-4 h-4 text-[#3366cc] shrink-0" aria-hidden="true" />
-              <span>{isEn ? 'Contribute an Article' : 'ساهم بكتابة مقالة'}</span>
+              <span>{t3(lang, 'ساهم بكتابة مقالة', 'وتارێگ بنویس', 'Contribute an Article')}</span>
             </button>
           </div>
         </div>
@@ -536,7 +586,7 @@ export function HomePageView({
       <section aria-labelledby="home-portals-heading" className="space-y-4">
         <div className="flex items-baseline justify-between gap-3">
           <h2 id="home-portals-heading" className="wiki-title text-2xl font-bold text-[#202122]">
-            {isEn ? 'Explore the Portals' : 'بوابات الموسوعة'}
+            {t3(lang, 'بوابات الموسوعة', 'دەروازەیل موسوعە', 'Explore the Portals')}
           </h2>
           <a
             href={getDirectoryPath()}
@@ -548,7 +598,7 @@ export function HomePageView({
             }}
             className="inline-flex items-center gap-1 text-xs font-semibold text-[#3366cc] hover:underline whitespace-nowrap"
           >
-            <span>{isEn ? 'Full index' : 'الفهرس الكامل'}</span>
+            <span>{t3(lang, 'الفهرس الكامل', 'پێڕست تەواو', 'Full index')}</span>
             <FlowArrow className="w-3.5 h-3.5" aria-hidden="true" />
           </a>
         </div>
@@ -564,16 +614,10 @@ export function HomePageView({
                   : (portalCounts.get(portal.id) ?? 0);
             const countSuffix =
               portal.id === 'القاموس والأمثال'
-                ? isEn
-                  ? 'words'
-                  : 'مفردة'
+                ? t3(lang, 'مفردة', 'وشە', 'words')
                 : portal.id === 'بوابة الفيديو والصور'
-                  ? isEn
-                    ? 'items'
-                    : 'مادة'
-                  : isEn
-                    ? 'entries'
-                    : 'مقالة';
+                  ? t3(lang, 'مادة', 'ماددە', 'items')
+                  : t3(lang, 'مقالة', 'وتار', 'entries');
 
             return (
               <a
@@ -614,27 +658,25 @@ export function HomePageView({
         {/* Lead Featured Article (7 cols) */}
         {featuredArticle && localizedFeatured && (
           <article className="lg:col-span-7 bg-[#f8f9fa] border border-[#eaecf0] rounded-xs overflow-hidden flex flex-col">
-            {featuredArticle.imageUrl && (
-              <a
-                href={getArticlePath(featuredArticle.id)}
-                onClick={(e) => {
-                  if (shouldHandleClientNavigation(e)) {
-                    e.preventDefault();
-                    onOpenArticle(featuredArticle.id);
-                  }
-                }}
-                className="block aspect-[16/9] w-full overflow-hidden bg-[#eaecf0]"
-              >
-                <img
-                  src={featuredArticle.imageUrl}
-                  alt={localizedFeatured.name}
-                  className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
-                />
-              </a>
-            )}
+            <a
+              href={getArticlePath(featuredArticle.id)}
+              onClick={(e) => {
+                if (shouldHandleClientNavigation(e)) {
+                  e.preventDefault();
+                  onOpenArticle(featuredArticle.id);
+                }
+              }}
+              className="block aspect-[16/9] w-full overflow-hidden bg-[#eaecf0]"
+            >
+              <img
+                src={resolvePreviewThumbnail(featuredArticle.imageUrl, featuredArticle.portal)}
+                alt={localizedFeatured.name}
+                className="w-full h-full object-cover hover:scale-[1.02] transition-transform duration-300"
+              />
+            </a>
             <div className="p-5 sm:p-6 space-y-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-[#14866d]">
-                <span>{isEn ? 'Featured Reading' : 'مقالة مختارة'}</span>
+                <span>{t3(lang, 'مقالة مختارة', 'وتاری هەڵبژێردرای', 'Featured Reading')}</span>
                 <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
                 <span className="text-[#54595d] font-normal">{localizedFeatured.portalLabel}</span>
               </div>
@@ -669,7 +711,7 @@ export function HomePageView({
                   }}
                   className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#3366cc] hover:underline"
                 >
-                  <span>{isEn ? 'Read full article' : 'اقرأ المقالة كاملة'}</span>
+                  <span>{t3(lang, 'اقرأ المقالة كاملة', 'وتارەکە تەواو بخوەنە', 'Read full article')}</span>
                   <FlowArrow className="w-4 h-4" aria-hidden="true" />
                 </a>
               </div>
@@ -684,7 +726,7 @@ export function HomePageView({
               <div className="flex items-center justify-between gap-2">
                 <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#14866d]">
                   <Quote className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>{isEn ? 'Feyli Proverb of the Day' : 'مَثَل واقتباس اليوم'}</span>
+                  <span>{t3(lang, 'مَثَل واقتباس اليوم', 'پەندی ئەمڕوو', 'Feyli Proverb of the Day')}</span>
                 </div>
                 {isAdminSession && onSaveHeritageQuote && (
                   <button
@@ -693,7 +735,7 @@ export function HomePageView({
                     className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#3366cc] hover:underline cursor-pointer"
                   >
                     <Edit3 className="w-3 h-3" aria-hidden="true" />
-                    <span>{isEn ? 'Edit' : 'تعديل'}</span>
+                    <span>{t3(lang, 'تعديل', 'دەستکاری', 'Edit')}</span>
                   </button>
                 )}
               </div>
@@ -726,7 +768,7 @@ export function HomePageView({
           <section className="bg-white border border-[#eaecf0] rounded-xs p-5 space-y-3">
             <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#3366cc]">
               <Lightbulb className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{isEn ? 'Did You Know?' : 'هل تعلم؟'}</span>
+              <span>{t3(lang, 'هل تعلم؟', 'ئایا زانیارید هەس؟', 'Did You Know?')}</span>
             </div>
 
             <ul className="space-y-3 text-xs sm:text-[13px] text-[#202122] leading-relaxed">
@@ -770,7 +812,7 @@ export function HomePageView({
         <section aria-labelledby="home-personalities-heading" className="space-y-4">
           <div className="flex items-baseline justify-between gap-3">
             <h2 id="home-personalities-heading" className="wiki-title text-2xl font-bold text-[#202122]">
-              {isEn ? 'Notable Personalities' : 'أعلام وشخصيات فيلية'}
+              {t3(lang, 'أعلام وشخصيات فيلية', 'کەسایەتییەیل و ناودارەیل فیلی', 'Notable Personalities')}
             </h2>
             <a
               href={getPortalPath('الشخصيات والأعلام')}
@@ -782,7 +824,7 @@ export function HomePageView({
               }}
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#3366cc] hover:underline whitespace-nowrap"
             >
-              <span>{isEn ? 'View all biographies' : 'جميع الشخصيات'}</span>
+              <span>{t3(lang, 'جميع الشخصيات', 'گشت کەسایەتییەیل', 'View all biographies')}</span>
               <FlowArrow className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
           </div>
@@ -831,7 +873,7 @@ export function HomePageView({
         <section aria-labelledby="home-latest-heading" className="space-y-4">
           <div className="flex items-baseline justify-between gap-3">
             <h2 id="home-latest-heading" className="wiki-title text-2xl font-bold text-[#202122]">
-              {isEn ? 'Latest Studies & Entries' : 'أحدث الدراسات والمقالات'}
+              {t3(lang, 'أحدث الدراسات والمقالات', 'دوایین لێکۆڵینەوە و وتارەیل', 'Latest Studies & Entries')}
             </h2>
             <a
               href={getDirectoryPath()}
@@ -843,7 +885,7 @@ export function HomePageView({
               }}
               className="inline-flex items-center gap-1 text-xs font-semibold text-[#3366cc] hover:underline whitespace-nowrap"
             >
-              <span>{isEn ? 'Browse all' : 'تصفح الكل'}</span>
+              <span>{t3(lang, 'تصفح الكل', 'گشتی ببینە', 'Browse all')}</span>
               <FlowArrow className="w-3.5 h-3.5" aria-hidden="true" />
             </a>
           </div>

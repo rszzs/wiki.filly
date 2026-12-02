@@ -1,10 +1,14 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowLeft, ArrowRight, BookOpen, FilePlus2, FolderTree, Sprout, Star } from 'lucide-react';
-import { AccentTone } from '../types/encyclopedia';
+import { AccentTone, WikiPortal } from '../types/encyclopedia';
 import { shouldHandleClientNavigation } from '../utils/routes';
 import { useLanguage } from '../i18n/LanguageContext';
-import { PortraitMedallion } from './PortraitMedallion';
+import { t3, translatePortalLabel } from '../i18n/translations';
+import {
+  DEFAULT_SOCIAL_PREVIEW_IMAGE,
+  resolvePreviewThumbnail
+} from '../utils/previewThumbnails';
 
 export interface WikiLinkPreview {
   kind: 'article' | 'category' | 'subcategory' | 'missing';
@@ -51,7 +55,7 @@ export function WikiLinkWithPreview({
   preview,
   onWikiLinkClick
 }: WikiLinkWithPreviewProps) {
-  const { isEn, dir } = useLanguage();
+  const { lang, isEn, dir } = useLanguage();
   const PreviewArrow = isEn ? ArrowRight : ArrowLeft;
   const tooltipId = useId();
   const anchorRef = useRef<HTMLAnchorElement | HTMLButtonElement | HTMLSpanElement | null>(null);
@@ -60,6 +64,7 @@ export function WikiLinkWithPreview({
 
   const [isOpen, setIsOpen] = useState(false);
   const [coords, setCoords] = useState<TooltipCoords | null>(null);
+  const [thumbFailed, setThumbFailed] = useState(false);
 
   const clearTimers = useCallback(() => {
     if (openTimerRef.current !== null) {
@@ -115,6 +120,7 @@ export function WikiLinkWithPreview({
       const openNow = () => {
         const nextCoords = computeCoords();
         if (nextCoords) {
+          setThumbFailed(false);
           setCoords(nextCoords);
           setIsOpen(true);
         }
@@ -193,16 +199,15 @@ export function WikiLinkWithPreview({
 
   const fallbackTitle = !preview
     ? isMissingLink
-      ? isEn
-        ? `Page "${target}" does not exist yet — click to create`
-        : `صفحة «${target}» غير موجودة بعد — انقر لكتابتها`
+      ? t3(
+          lang,
+          `صفحة «${target}» غير موجودة بعد — انقر لكتابتها`,
+          `پەڕەی «${target}» هێشتا نەنووسراوە — کرتە بکە ئەڕا نووسینی`,
+          `Page "${target}" does not exist yet — click to create`
+        )
       : hasDedicatedArticle
-        ? isEn
-          ? `Open article: ${target}`
-          : `فتح مقالة: ${target}`
-        : isEn
-          ? `Explore category: ${target}`
-          : `استكشاف تصنيف: ${target}`
+        ? t3(lang, `فتح مقالة: ${target}`, `کردنەوەی وتار: ${target}`, `Open article: ${target}`)
+        : t3(lang, `استكشاف تصنيف: ${target}`, `گەڕان لە پۆلێن: ${target}`, `Explore category: ${target}`)
     : undefined;
 
   const triggerNode = href ? (
@@ -256,6 +261,9 @@ export function WikiLinkWithPreview({
     if (!isOpen || !coords || !preview || typeof document === 'undefined') return null;
 
     const cardWidthPx = Math.min(CARD_WIDTH, window.innerWidth - VIEWPORT_MARGIN * 2);
+    const resolvedThumb = thumbFailed
+      ? DEFAULT_SOCIAL_PREVIEW_IMAGE
+      : resolvePreviewThumbnail(preview.imageUrl, preview.portal);
 
     const card = (
       <div
@@ -298,20 +306,22 @@ export function WikiLinkWithPreview({
                   <>
                     <BookOpen className="w-3 h-3 text-[#3366cc] shrink-0" aria-hidden="true" />
                     <span className="font-semibold text-[#3366cc]">
-                      {preview.portal || (isEn ? 'Encyclopedia Article' : 'مقالة موسوعية')}
+                      {preview.portal
+                        ? translatePortalLabel(preview.portal as WikiPortal, lang)
+                        : t3(lang, 'مقالة موسوعية', 'وتاری زانستنامە', 'Encyclopedia Article')}
                     </span>
                     {preview.isFeatured && (
                       <span className="inline-flex items-center gap-0.5 text-[#0e6b57] font-semibold">
                         <span>·</span>
                         <Star className="w-2.5 h-2.5 fill-current" aria-hidden="true" />
-                        <span>{isEn ? 'Featured' : 'متميزة'}</span>
+                        <span>{t3(lang, 'متميزة', 'هەڵبژاردە', 'Featured')}</span>
                       </span>
                     )}
                     {preview.isStub && (
                       <span className="inline-flex items-center gap-0.5 text-[#9a5b00] font-semibold">
                         <span>·</span>
                         <Sprout className="w-2.5 h-2.5" aria-hidden="true" />
-                        <span>{isEn ? 'Stub' : 'بذرة'}</span>
+                        <span>{t3(lang, 'بذرة', 'تۆو', 'Stub')}</span>
                       </span>
                     )}
                   </>
@@ -320,9 +330,12 @@ export function WikiLinkWithPreview({
                   <>
                     <FolderTree className="w-3 h-3 text-[#3366cc] shrink-0" aria-hidden="true" />
                     <span className="font-semibold text-[#3366cc]">
-                      {isEn
-                        ? `Category · ${preview.count ?? 0} articles`
-                        : `تصنيف موسوعي · ${preview.count ?? 0} مقالة`}
+                      {t3(
+                        lang,
+                        `تصنيف موسوعي · ${preview.count ?? 0} مقالة`,
+                        `پۆلێنی زانستنامە · ${preview.count ?? 0} وتار`,
+                        `Category · ${preview.count ?? 0} articles`
+                      )}
                     </span>
                   </>
                 )}
@@ -330,9 +343,12 @@ export function WikiLinkWithPreview({
                   <>
                     <FolderTree className="w-3 h-3 text-[#14866d] shrink-0" aria-hidden="true" />
                     <span className="font-semibold text-[#14866d]">
-                      {isEn
-                        ? `Subcategory · ${preview.count ?? 0} articles`
-                        : `تصنيف فرعي · ${preview.count ?? 0} مقالة`}
+                      {t3(
+                        lang,
+                        `تصنيف فرعي · ${preview.count ?? 0} مقالة`,
+                        `پۆلێنی لاوەکی · ${preview.count ?? 0} وتار`,
+                        `Subcategory · ${preview.count ?? 0} articles`
+                      )}
                     </span>
                   </>
                 )}
@@ -340,9 +356,12 @@ export function WikiLinkWithPreview({
                   <>
                     <FilePlus2 className="w-3 h-3 text-[#ba0000] shrink-0" aria-hidden="true" />
                     <span className="font-semibold text-[#ba0000]">
-                      {isEn
-                        ? 'Page not yet created (Red link)'
-                        : 'صفحة غير موجودة بعد (رابط أحمر)'}
+                      {t3(
+                        lang,
+                        'صفحة غير موجودة بعد (رابط أحمر)',
+                        'پەڕە هێشتا نەنووسراوە (لینکی سوور)',
+                        'Page not yet created (Red link)'
+                      )}
                     </span>
                   </>
                 )}
@@ -364,18 +383,30 @@ export function WikiLinkWithPreview({
               )}
             </div>
 
-            {preview.kind === 'article' && preview.articleId && (
-              <div className="shrink-0 pt-0.5">
-                <PortraitMedallion
-                  articleId={preview.articleId}
-                  initials={preview.initials || preview.title.slice(0, 2)}
-                  name={preview.title}
-                  tone={preview.accentTone || 'lapis'}
-                  imageUrl={preview.imageUrl}
-                  size="md"
+            {/* Guaranteed preview thumbnail for every link card even when no custom image exists */}
+            <div className="shrink-0 pt-0.5">
+              <div className="relative w-16 h-16 rounded-xs overflow-hidden border border-[#c8ccd1] bg-[#f8f9fa]">
+                <img
+                  src={resolvedThumb}
+                  alt={preview.title}
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  onError={() => {
+                    if (!thumbFailed && resolvedThumb !== DEFAULT_SOCIAL_PREVIEW_IMAGE) {
+                      setThumbFailed(true);
+                    }
+                  }}
+                  className={`w-full h-full object-cover ${
+                    preview.kind === 'missing' ? 'opacity-75 grayscale-[30%]' : ''
+                  }`}
                 />
+                {preview.kind === 'missing' && (
+                  <span className="absolute inset-0 bg-[#ba0000]/15 flex items-center justify-center">
+                    <FilePlus2 className="w-5 h-5 text-white drop-shadow" aria-hidden="true" />
+                  </span>
+                )}
               </div>
-            )}
+            </div>
           </div>
 
           {/* ملخص المقالة الهدف */}
@@ -386,7 +417,7 @@ export function WikiLinkWithPreview({
           {preview.relatedTitles && preview.relatedTitles.length > 0 && (
             <div className="text-[11px] text-[#54595d] line-clamp-2 pt-0.5">
               <span className="font-semibold text-[#202122]">
-                {isEn ? 'Featured articles: ' : 'أبرز المقالات: '}
+                {t3(lang, 'أبرز المقالات: ', 'وتارەیل دیار: ', 'Featured articles: ')}
               </span>
               {preview.relatedTitles.join(' · ')}
             </div>
@@ -398,12 +429,8 @@ export function WikiLinkWithPreview({
           <div className="wiki-preview-footer bg-[#f8f9fa] border-t border-[#eaecf0] px-3.5 py-2 flex items-center justify-between text-[11px] rounded-b">
             <span className="text-[#54595d]">
               {preview.kind === 'missing'
-                ? isEn
-                  ? 'Awaiting documentation'
-                  : 'بانتظار التوثيق'
-                : isEn
-                  ? 'Quick preview'
-                  : 'معاينة سريعة'}
+                ? t3(lang, 'بانتظار التوثيق', 'چاوەڕوانی نووسین', 'Awaiting documentation')
+                : t3(lang, 'معاينة سريعة', 'پێشبینینی خێرا', 'Quick preview')}
             </span>
             {preview.kind === 'missing' && onWikiLinkClick ? (
               <button
@@ -411,7 +438,9 @@ export function WikiLinkWithPreview({
                 onClick={handleNavigate}
                 className="wiki-redlink font-bold text-[#ba0000] hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
-                <span>{isEn ? 'Create this article now' : 'كتابة هذه المقالة الآن'}</span>
+                <span>
+                  {t3(lang, 'كتابة هذه المقالة الآن', 'ئەم وتارە ئێستا بنووسە', 'Create this article now')}
+                </span>
                 <PreviewArrow className="w-3 h-3" aria-hidden="true" />
               </button>
             ) : href ? (
@@ -422,12 +451,8 @@ export function WikiLinkWithPreview({
               >
                 <span>
                   {preview.kind === 'article'
-                    ? isEn
-                      ? 'Read full article'
-                      : 'قراءة المقالة كاملة'
-                    : isEn
-                      ? 'Browse category'
-                      : 'تصفح مقالات التصنيف'}
+                    ? t3(lang, 'قراءة المقالة كاملة', 'خوێندنەوەی تەواوی وتار', 'Read full article')
+                    : t3(lang, 'تصفح مقالات التصنيف', 'بینینی وتارەیل پۆلێن', 'Browse category')}
                 </span>
                 <PreviewArrow className="w-3 h-3" aria-hidden="true" />
               </a>
@@ -439,12 +464,8 @@ export function WikiLinkWithPreview({
               >
                 <span>
                   {preview.kind === 'article'
-                    ? isEn
-                      ? 'Read full article'
-                      : 'قراءة المقالة كاملة'
-                    : isEn
-                      ? 'Browse category'
-                      : 'تصفح مقالات التصنيف'}
+                    ? t3(lang, 'قراءة المقالة كاملة', 'خوێندنەوەی تەواوی وتار', 'Read full article')
+                    : t3(lang, 'تصفح مقالات التصنيف', 'بینینی وتارەیل پۆلێن', 'Browse category')}
                 </span>
                 <PreviewArrow className="w-3 h-3" aria-hidden="true" />
               </button>

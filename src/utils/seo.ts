@@ -25,11 +25,11 @@ import {
 } from './routes';
 import { Language } from '../i18n/LanguageContext';
 import { getLocalizedArticle } from '../i18n/articleTranslations';
-import { getSiteBrand, translatePortalLabel } from '../i18n/translations';
-
-import archivalBannerUrl from '../assets/images/archival_encyclopedia_banner_1795254534693.jpg';
-
-const DEFAULT_OG_IMAGE_PATH = archivalBannerUrl;
+import { getSiteBrand, t3, translatePortalLabel } from '../i18n/translations';
+import {
+  DEFAULT_SOCIAL_PREVIEW_IMAGE,
+  resolvePreviewThumbnail
+} from './previewThumbnails';
 
 function truncateMeta(text: string, maxLen = 158): string {
   const cleaned = text.replace(/\s+/g, ' ').trim();
@@ -79,6 +79,55 @@ function upsertJsonLd(data: Record<string, unknown>): void {
   script.textContent = JSON.stringify(data);
 }
 
+function toAbsoluteImageUrl(pathOrUrl: string): string {
+  if (/^https?:\/\//i.test(pathOrUrl)) {
+    return pathOrUrl;
+  }
+  return getAbsoluteUrl(pathOrUrl.startsWith('/') ? pathOrUrl : `/${pathOrUrl}`);
+}
+
+function applySocialPreviewTags(params: {
+  title: string;
+  description: string;
+  canonical: string;
+  siteName: string;
+  ogLocale: string;
+  ogType?: 'website' | 'article';
+  imageUrl?: string | null;
+  portal?: WikiPortal | null;
+  imageAlt?: string;
+}): string {
+  const resolvedImagePath = resolvePreviewThumbnail(params.imageUrl, params.portal);
+  const absoluteImage = toAbsoluteImageUrl(resolvedImagePath);
+  const imageAlt = params.imageAlt || params.title;
+
+  document.title = params.title;
+  upsertMetaTag('name', 'description', params.description);
+  upsertCanonicalLink(params.canonical);
+
+  upsertMetaTag('property', 'og:type', params.ogType ?? 'website');
+  upsertMetaTag('property', 'og:site_name', params.siteName);
+  upsertMetaTag('property', 'og:locale', params.ogLocale);
+  upsertMetaTag('property', 'og:title', params.title);
+  upsertMetaTag('property', 'og:description', params.description);
+  upsertMetaTag('property', 'og:url', params.canonical);
+  upsertMetaTag('property', 'og:image', absoluteImage);
+  if (absoluteImage.startsWith('https://')) {
+    upsertMetaTag('property', 'og:image:secure_url', absoluteImage);
+  }
+  upsertMetaTag('property', 'og:image:width', '1200');
+  upsertMetaTag('property', 'og:image:height', '630');
+  upsertMetaTag('property', 'og:image:alt', imageAlt);
+
+  upsertMetaTag('name', 'twitter:card', 'summary_large_image');
+  upsertMetaTag('name', 'twitter:title', params.title);
+  upsertMetaTag('name', 'twitter:description', params.description);
+  upsertMetaTag('name', 'twitter:image', absoluteImage);
+  upsertMetaTag('name', 'twitter:image:alt', imageAlt);
+
+  return absoluteImage;
+}
+
 function parseCoordinates(raw?: string): { latitude: number; longitude: number } | null {
   if (!raw) return null;
   const match = raw.match(
@@ -119,170 +168,193 @@ export function applySeoMetadata(
 ): void {
   if (typeof document === 'undefined') return;
 
-  const isEn = lang === 'en';
   const brand = getSiteBrand(lang, settings.siteName, settings.siteSubtitle);
   const siteName = brand.name;
-  const ogLocale = isEn ? 'en_US' : 'ar_IQ';
-  const defaultImage = getAbsoluteUrl(DEFAULT_OG_IMAGE_PATH);
+  const ogLocale = lang === 'en' ? 'en_US' : lang === 'sdh' ? 'sdh_IQ' : 'ar_IQ';
 
   if (descriptor.kind === 'admin') {
-    const title = isEn ? `Admin Dashboard — ${siteName}` : `لوحة الإدارة — ${siteName}`;
-    const description = isEn
-      ? `Editorial moderation and archive management console for ${siteName}.`
-      : `بوابة الإشراف والمراجعة المركزية لموسوعة ${siteName}.`;
-    const canonical = getAbsoluteUrl('/admin');
-
-    document.title = title;
-    upsertMetaTag('name', 'description', description);
+    const title = t3(
+      lang,
+      `لوحة الإدارة — ${siteName}`,
+      `پانێڵی بەڕێوەبردن — ${siteName}`,
+      `Admin Dashboard — ${siteName}`
+    );
+    const description = t3(
+      lang,
+      `بوابة الإشراف والمراجعة المركزية لموسوعة ${siteName}.`,
+      `دەروازەی سەرپەرشتی و پێداچوونەوەی ناوەندی زانستنامەی ${siteName}.`,
+      `Editorial moderation and archive management console for ${siteName}.`
+    );
     upsertMetaTag('name', 'robots', 'noindex, nofollow');
-    upsertCanonicalLink(canonical);
-    upsertMetaTag('property', 'og:type', 'website');
-    upsertMetaTag('property', 'og:site_name', siteName);
-    upsertMetaTag('property', 'og:locale', ogLocale);
-    upsertMetaTag('property', 'og:title', title);
-    upsertMetaTag('property', 'og:description', description);
-    upsertMetaTag('property', 'og:url', canonical);
-    upsertMetaTag('property', 'og:image', defaultImage);
-    upsertMetaTag('name', 'twitter:card', 'summary');
-    upsertMetaTag('name', 'twitter:title', title);
-    upsertMetaTag('name', 'twitter:description', description);
+    applySocialPreviewTags({
+      title,
+      description,
+      canonical: getAbsoluteUrl('/admin'),
+      siteName,
+      ogLocale,
+      imageUrl: DEFAULT_SOCIAL_PREVIEW_IMAGE
+    });
     return;
   }
 
   upsertMetaTag('name', 'robots', 'index, follow');
 
   if (descriptor.kind === 'about') {
-    const title = isEn
-      ? `About ${siteName} & Editorial Charter`
-      : `عن ${siteName} ومنهجية التوثيق`;
-    const description = isEn
-      ? `Learn about ${siteName}, its bilingual Arabic-English-Feyli mission, editorial verification standards, and nine specialized portals.`
-      : `تعرّف على رسالة ${siteName} ومنهجية التوثيق التحريري والبوابات التسع لحفظ تاريخ وتراث الأكراد الفيليين.`;
-    const canonical = getAbsoluteUrl(getAboutPath());
-
-    document.title = title;
-    upsertMetaTag('name', 'description', description);
-    upsertCanonicalLink(canonical);
-    upsertMetaTag('property', 'og:type', 'website');
-    upsertMetaTag('property', 'og:site_name', siteName);
-    upsertMetaTag('property', 'og:locale', ogLocale);
-    upsertMetaTag('property', 'og:title', title);
-    upsertMetaTag('property', 'og:description', description);
-    upsertMetaTag('property', 'og:url', canonical);
-    upsertMetaTag('property', 'og:image', defaultImage);
-    upsertMetaTag('name', 'twitter:card', 'summary_large_image');
-    upsertMetaTag('name', 'twitter:title', title);
-    upsertMetaTag('name', 'twitter:description', description);
-    upsertMetaTag('name', 'twitter:image', defaultImage);
+    const title = t3(
+      lang,
+      `عن ${siteName} ومنهجية التوثيق`,
+      `دەربارەی ${siteName} و ڕێبازی بەڵگەنامەیی`,
+      `About ${siteName} & Editorial Charter`
+    );
+    const description = t3(
+      lang,
+      `تعرّف على رسالة ${siteName} ومنهجية التوثيق التحريري والبوابات التسع لحفظ تاريخ وتراث الأكراد الفيليين.`,
+      `ئاشنابە بە پەیامی ${siteName} و پێوەرەیل بەڵگەنامەیی و نۆ دەروازەی تایبەت ئەڕا پاراستنی مێژوو و کەلەپووری کوردەیل فیلی.`,
+      `Learn about ${siteName}, its trilingual Arabic–Southern Kurdish–English mission, editorial verification standards, and nine specialized portals.`
+    );
+    applySocialPreviewTags({
+      title,
+      description,
+      canonical: getAbsoluteUrl(getAboutPath()),
+      siteName,
+      ogLocale,
+      imageUrl: '/assets/images/feyli_heritage_crafts_1795647837850.jpg'
+    });
     return;
   }
 
   if (descriptor.kind === 'not-found') {
-    const title = isEn ? `Page Not Found (404) — ${siteName}` : `الصفحة غير موجودة (404) — ${siteName}`;
-    const description = isEn
-      ? `The requested page (${descriptor.path}) could not be found in ${siteName}.`
-      : `تعذّر العثور على الصفحة المطلوبة (${descriptor.path}) في ${siteName}.`;
-    document.title = title;
-    upsertMetaTag('name', 'description', description);
+    const title = t3(
+      lang,
+      `الصفحة غير موجودة (404) — ${siteName}`,
+      `پەڕە نەدۆزیاوە (404) — ${siteName}`,
+      `Page Not Found (404) — ${siteName}`
+    );
+    const description = t3(
+      lang,
+      `تعذّر العثور على الصفحة المطلوبة (${descriptor.path}) في ${siteName}.`,
+      `پەڕەی داواکریاگ (${descriptor.path}) لە ${siteName} نەدۆزیاوە.`,
+      `The requested page (${descriptor.path}) could not be found in ${siteName}.`
+    );
     upsertMetaTag('name', 'robots', 'noindex, follow');
-    upsertMetaTag('property', 'og:type', 'website');
-    upsertMetaTag('property', 'og:site_name', siteName);
-    upsertMetaTag('property', 'og:locale', ogLocale);
-    upsertMetaTag('property', 'og:title', title);
-    upsertMetaTag('property', 'og:description', description);
+    applySocialPreviewTags({
+      title,
+      description,
+      canonical: getAbsoluteUrl(descriptor.path || '/'),
+      siteName,
+      ogLocale,
+      imageUrl: DEFAULT_SOCIAL_PREVIEW_IMAGE
+    });
     return;
   }
 
   if (descriptor.kind === 'search') {
     const q = descriptor.query?.trim();
-    const title = isEn
-      ? q
-        ? `Search: "${q}" — ${siteName}`
-        : `Advanced Search — ${siteName}`
-      : q
-        ? `نتائج البحث: «${q}» — ${siteName}`
-        : `البحث المتقدم — ${siteName}`;
-    const description = isEn
-      ? `Search documented articles, biographies, historic cities, tribes, decrees, and the Feyli dictionary in ${siteName}.`
-      : `ابحث في جميع المقالات والتراجم والمدن والعشائر والوثائق والقاموس الفيلي في موسوعة ${siteName}.`;
-    const canonical = getAbsoluteUrl(getSearchPath());
-    document.title = title;
-    upsertMetaTag('name', 'description', description);
-    upsertCanonicalLink(canonical);
-    upsertMetaTag('property', 'og:type', 'website');
-    upsertMetaTag('property', 'og:site_name', siteName);
-    upsertMetaTag('property', 'og:locale', ogLocale);
-    upsertMetaTag('property', 'og:title', title);
-    upsertMetaTag('property', 'og:description', description);
-    upsertMetaTag('property', 'og:url', canonical);
+    const title = q
+      ? t3(
+          lang,
+          `نتائج البحث: «${q}» — ${siteName}`,
+          `ئەنجامەیل گەڕیان: «${q}» — ${siteName}`,
+          `Search: "${q}" — ${siteName}`
+        )
+      : t3(
+          lang,
+          `البحث المتقدم — ${siteName}`,
+          `گەڕیانی پێشکەوتوو — ${siteName}`,
+          `Advanced Search — ${siteName}`
+        );
+    const description = t3(
+      lang,
+      `ابحث في جميع المقالات والتراجم والمدن والعشائر والوثائق والقاموس الفيلي في موسوعة ${siteName}.`,
+      `لە گشت وتارەیل و ژیاننامەیل و شارەیل و عەشیرەتەیل و بەڵگەنامەیل و فەرهەنگی فیلی لە زانستنامەی ${siteName} بگەڕێ.`,
+      `Search documented articles, biographies, historic cities, tribes, decrees, and the Feyli dictionary in ${siteName}.`
+    );
+    applySocialPreviewTags({
+      title,
+      description,
+      canonical: getAbsoluteUrl(getSearchPath(q)),
+      siteName,
+      ogLocale,
+      imageUrl: DEFAULT_SOCIAL_PREVIEW_IMAGE
+    });
     return;
   }
 
   if (descriptor.kind === 'legal') {
-    const title = isEn
-      ? `Privacy Policy, Terms & CC BY-SA 4.0 License — ${siteName}`
-      : `سياسة الخصوصية وشروط الاستخدام ورخصة المحتوى — ${siteName}`;
-    const description = isEn
-      ? `Read the privacy policy, terms of use, editorial standards, and CC BY-SA 4.0 open content license for ${siteName}.`
-      : `اطلع على سياسة الخصوصية وشروط الاستخدام ومنهجية التوثيق ورخصة المشاع الإبداعي CC BY-SA 4.0 لموسوعة ${siteName}.`;
-    const canonical = getAbsoluteUrl(getLegalPath());
-    document.title = title;
-    upsertMetaTag('name', 'description', description);
-    upsertCanonicalLink(canonical);
-    upsertMetaTag('property', 'og:type', 'website');
-    upsertMetaTag('property', 'og:site_name', siteName);
-    upsertMetaTag('property', 'og:locale', ogLocale);
-    upsertMetaTag('property', 'og:title', title);
-    upsertMetaTag('property', 'og:description', description);
-    upsertMetaTag('property', 'og:url', canonical);
+    const title = t3(
+      lang,
+      `سياسة الخصوصية وشروط الاستخدام ورخصة المحتوى — ${siteName}`,
+      `سیاسەتی پاراستنی نهێنی و مەرجەیل بەکارهێنان و مۆڵەت — ${siteName}`,
+      `Privacy Policy, Terms & CC BY-SA 4.0 License — ${siteName}`
+    );
+    const description = t3(
+      lang,
+      `اطلع على سياسة الخصوصية وشروط الاستخدام ومنهجية التوثيق ورخصة المشاع الإبداعي CC BY-SA 4.0 لموسوعة ${siteName}.`,
+      `سیاسەتی پاراستنی نهێنی، مەرجەیل بەکارهێنان و مۆڵەتی کراوەی CC BY-SA 4.0 لە زانستنامەی ${siteName} بخوێنەوە.`,
+      `Read the privacy policy, terms of use, editorial standards, and CC BY-SA 4.0 open content license for ${siteName}.`
+    );
+    applySocialPreviewTags({
+      title,
+      description,
+      canonical: getAbsoluteUrl(getLegalPath()),
+      siteName,
+      ogLocale,
+      imageUrl: '/assets/images/ilam_wali_fortress_1795647836912.jpg'
+    });
     return;
   }
 
   if (descriptor.kind === 'contributions') {
-    const title = isEn ? `My Contributions — ${siteName}` : `سجل مساهماتي — ${siteName}`;
-    const description = isEn
-      ? `Track your submitted edits, new article proposals, and editorial review updates on ${siteName}.`
-      : `تابع حالة تعديلاتك ومقترحاتك التحريرية في موسوعة ${siteName}.`;
-    const canonical = getAbsoluteUrl(getContributionsPath());
-    document.title = title;
-    upsertMetaTag('name', 'description', description);
+    const title = t3(
+      lang,
+      `سجل مساهماتي — ${siteName}`,
+      `تۆماری بەشدارییەکانم — ${siteName}`,
+      `My Contributions — ${siteName}`
+    );
+    const description = t3(
+      lang,
+      `تابع حالة تعديلاتك ومقترحاتك التحريرية في موسوعة ${siteName}.`,
+      `بەدواداچوونی دۆخی دەستکاری و پێشنیارەیل نووسینت لە زانستنامەی ${siteName} بکە.`,
+      `Track your submitted edits, new article proposals, and editorial review updates on ${siteName}.`
+    );
     upsertMetaTag('name', 'robots', 'noindex, follow');
-    upsertCanonicalLink(canonical);
-    upsertMetaTag('property', 'og:type', 'website');
-    upsertMetaTag('property', 'og:site_name', siteName);
-    upsertMetaTag('property', 'og:locale', ogLocale);
-    upsertMetaTag('property', 'og:title', title);
-    upsertMetaTag('property', 'og:description', description);
-    upsertMetaTag('property', 'og:url', canonical);
+    applySocialPreviewTags({
+      title,
+      description,
+      canonical: getAbsoluteUrl(getContributionsPath()),
+      siteName,
+      ogLocale,
+      imageUrl: DEFAULT_SOCIAL_PREVIEW_IMAGE
+    });
     return;
   }
 
   if (descriptor.kind === 'sitemap') {
-    const title = isEn
-      ? `Dynamic Sitemap & Encyclopedia Index — ${siteName}`
-      : `خريطة الموقع وفهرس الأرشفة (Sitemap) — ${siteName}`;
+    const title = t3(
+      lang,
+      `خريطة الموقع وفهرس الأرشفة (Sitemap) — ${siteName}`,
+      `نەخشەی ماڵپەڕ و پێڕستی ئەرشیف — ${siteName}`,
+      `Dynamic Sitemap & Encyclopedia Index — ${siteName}`
+    );
     const description = truncateMeta(
-      isEn
-        ? `Complete live sitemap indexing ${descriptor.articles.length} documented articles and ${WIKI_PORTALS.length} thematic portals on ${siteName}, automatically updated for search engines.`
-        : `خريطة موقع ديناميكية تفهرس تلقائياً ${descriptor.articles.length} مقالة موثقة و${WIKI_PORTALS.length} بوابات في موسوعة ${siteName} لتسهيل أرشفة محركات البحث.`
+      t3(
+        lang,
+        `خريطة موقع ديناميكية تفهرس تلقائياً ${descriptor.articles.length} مقالة موثقة و${WIKI_PORTALS.length} بوابات في موسوعة ${siteName} لتسهيل أرشفة محركات البحث.`,
+        `نەخشەی ماڵپەڕ کە ${descriptor.articles.length} وتاری بەڵگەدار و ${WIKI_PORTALS.length} دەروازەی زانستنامەی ${siteName} پێڕست دەکات.`,
+        `Complete live sitemap indexing ${descriptor.articles.length} documented articles and ${WIKI_PORTALS.length} thematic portals on ${siteName}, automatically updated for search engines.`
+      )
     );
     const canonical = getAbsoluteUrl(getSitemapPath());
 
-    document.title = title;
-    upsertMetaTag('name', 'description', description);
     upsertMetaTag('name', 'robots', 'noindex, nofollow');
-    upsertCanonicalLink(canonical);
-    upsertMetaTag('property', 'og:type', 'website');
-    upsertMetaTag('property', 'og:site_name', siteName);
-    upsertMetaTag('property', 'og:locale', ogLocale);
-    upsertMetaTag('property', 'og:title', title);
-    upsertMetaTag('property', 'og:description', description);
-    upsertMetaTag('property', 'og:url', canonical);
-    upsertMetaTag('property', 'og:image', defaultImage);
-    upsertMetaTag('name', 'twitter:card', 'summary_large_image');
-    upsertMetaTag('name', 'twitter:title', title);
-    upsertMetaTag('name', 'twitter:description', description);
-    upsertMetaTag('name', 'twitter:image', defaultImage);
+    applySocialPreviewTags({
+      title,
+      description,
+      canonical,
+      siteName,
+      ogLocale,
+      imageUrl: DEFAULT_SOCIAL_PREVIEW_IMAGE
+    });
 
     upsertJsonLd({
       '@context': 'https://schema.org',
@@ -316,7 +388,7 @@ export function applySeoMetadata(
             {
               '@type': 'ListItem',
               position: 2,
-              name: isEn ? 'Dynamic Sitemap' : 'خريطة الموقع',
+              name: t3(lang, 'خريطة الموقع', 'نەخشەی ماڵپەڕ', 'Dynamic Sitemap'),
               item: canonical
             }
           ]
@@ -327,30 +399,29 @@ export function applySeoMetadata(
   }
 
   if (descriptor.kind === 'home') {
-    const title = isEn
-      ? `${siteName} — ${brand.subtitle}`
-      : `${siteName} — الموسوعة التوثيقية الحرة للأكراد الفيليين`;
+    const title = t3(
+      lang,
+      `${siteName} — الموسوعة التوثيقية الحرة للأكراد الفيليين`,
+      `${siteName} — زانستنامەی ئازاد کوردەیل فیلی`,
+      `${siteName} — ${brand.subtitle}`
+    );
     const description = truncateMeta(
-      isEn
-        ? `${siteName}: ${brand.subtitle}. Explore ${descriptor.articles.length} documented articles across ${WIKI_PORTALS.length} portals covering history, personalities, cities, tribes, decrees, martyrs, media, timeline, and the Feyli dictionary.`
-        : `${siteName}: ${settings.siteSubtitle}. تصفح ${descriptor.articles.length} مقالة موثقة في ${WIKI_PORTALS.length} بوابات تشمل المقالات والأعلام والمدن والعشائر والوثائق والشهداء والوسائط والخط الزمني والقاموس.`
+      t3(
+        lang,
+        `${siteName}: ${settings.siteSubtitle}. تصفح ${descriptor.articles.length} مقالة موثقة في ${WIKI_PORTALS.length} بوابات تشمل المقالات والأعلام والمدن والعشائر والوثائق والشهداء والوسائط والخط الزمني والقاموس.`,
+        `${siteName}: ${brand.subtitle}. ${descriptor.articles.length} وتاری بەڵگەدار لە ${WIKI_PORTALS.length} دەروازەدا دەربارەی مێژوو، کەسایەتییەیل، شارەیل، عەشیرەتەیل، شەهیدەیل و فەرهەنگی فیلی بخوێنەوە.`,
+        `${siteName}: ${brand.subtitle}. Explore ${descriptor.articles.length} documented articles across ${WIKI_PORTALS.length} portals covering history, personalities, cities, tribes, decrees, martyrs, media, timeline, and the Feyli dictionary.`
+      )
     );
     const canonical = getAbsoluteUrl(getHomePath());
-
-    document.title = title;
-    upsertMetaTag('name', 'description', description);
-    upsertCanonicalLink(canonical);
-    upsertMetaTag('property', 'og:type', 'website');
-    upsertMetaTag('property', 'og:site_name', siteName);
-    upsertMetaTag('property', 'og:locale', ogLocale);
-    upsertMetaTag('property', 'og:title', title);
-    upsertMetaTag('property', 'og:description', description);
-    upsertMetaTag('property', 'og:url', canonical);
-    upsertMetaTag('property', 'og:image', defaultImage);
-    upsertMetaTag('name', 'twitter:card', 'summary_large_image');
-    upsertMetaTag('name', 'twitter:title', title);
-    upsertMetaTag('name', 'twitter:description', description);
-    upsertMetaTag('name', 'twitter:image', defaultImage);
+    const ogImage = applySocialPreviewTags({
+      title,
+      description,
+      canonical,
+      siteName,
+      ogLocale,
+      imageUrl: DEFAULT_SOCIAL_PREVIEW_IMAGE
+    });
 
     upsertJsonLd({
       '@context': 'https://schema.org',
@@ -361,7 +432,8 @@ export function applySeoMetadata(
           alternateName: brand.subtitle,
           url: canonical,
           inLanguage: lang,
-          description
+          description,
+          image: ogImage
         },
         {
           '@type': 'CollectionPage',
@@ -375,7 +447,7 @@ export function applySeoMetadata(
             itemListElement: WIKI_PORTALS.map((portal, idx) => ({
               '@type': 'ListItem',
               position: idx + 1,
-              name: isEn ? translatePortalLabel(portal.id, 'en') : `بوابة ${portal.shortLabel}`,
+              name: translatePortalLabel(portal.id, lang),
               url: getAbsoluteUrl(getPortalPath(portal.id))
             }))
           }
@@ -396,37 +468,28 @@ export function applySeoMetadata(
     );
     const canonical = getAbsoluteUrl(getArticlePath(article.id, 'read'));
     const portalUrl = getAbsoluteUrl(getPortalPath(article.portal));
-    const ogImage =
-      article.imageUrl && article.imageUrl.trim()
-        ? article.imageUrl.startsWith('http')
-          ? article.imageUrl
-          : getAbsoluteUrl(article.imageUrl)
-        : defaultImage;
 
     const articleSubcategories = getEffectiveSubcategories(article);
-    document.title = title;
-    upsertMetaTag('name', 'description', description);
     upsertMetaTag(
       'name',
       'keywords',
       [article.portal, article.field, ...article.categories, ...articleSubcategories].join('، ')
     );
-    upsertCanonicalLink(canonical);
-    upsertMetaTag('property', 'og:type', 'article');
-    upsertMetaTag('property', 'og:site_name', siteName);
-    upsertMetaTag('property', 'og:locale', ogLocale);
-    upsertMetaTag('property', 'og:title', title);
-    upsertMetaTag('property', 'og:description', description);
-    upsertMetaTag('property', 'og:url', canonical);
-    upsertMetaTag('property', 'og:image', ogImage);
-    upsertMetaTag('property', 'article:section', article.portal);
+    const ogImage = applySocialPreviewTags({
+      title,
+      description,
+      canonical,
+      siteName,
+      ogLocale,
+      ogType: 'article',
+      imageUrl: article.imageUrl,
+      portal: article.portal,
+      imageAlt: article.imageCaption || localized.name
+    });
+    upsertMetaTag('property', 'article:section', localized.portalLabel);
     if (article.updatedAt) {
       upsertMetaTag('property', 'article:modified_time', article.updatedAt);
     }
-    upsertMetaTag('name', 'twitter:card', 'summary_large_image');
-    upsertMetaTag('name', 'twitter:title', title);
-    upsertMetaTag('name', 'twitter:description', description);
-    upsertMetaTag('name', 'twitter:image', ogImage);
 
     const articleSchema: Record<string, unknown> = {
       '@type': 'Article',
@@ -437,7 +500,7 @@ export function applySeoMetadata(
       url: canonical,
       mainEntityOfPage: canonical,
       image: ogImage,
-      articleSection: article.portal,
+      articleSection: localized.portalLabel,
       keywords: [...article.categories, ...articleSubcategories].join(', '),
       dateModified: article.updatedAt || undefined,
       publisher: {
@@ -451,22 +514,22 @@ export function applySeoMetadata(
       const lifespan = formatPersonLifespan(article);
       articleSchema.about = {
         '@type': 'Person',
-        name: article.name,
-        description: article.subtitle || lifespan || undefined,
+        name: localized.name,
+        description: localized.subtitle || lifespan || undefined,
         birthDate: article.birthDate || undefined,
         deathDate: article.deathDate || undefined,
-        birthPlace: article.birthplace
-          ? { '@type': 'Place', name: article.birthplace }
+        birthPlace: localized.birthplace
+          ? { '@type': 'Place', name: localized.birthplace }
           : undefined,
-        knowsAbout: article.field || undefined
+        knowsAbout: localized.field || undefined
       };
     } else if (articleType === 'place') {
       const coords = parseCoordinates(article.coordinates);
       const locSummary = getPlaceLocationSummary(article);
       articleSchema.about = {
         '@type': 'Place',
-        name: article.name,
-        description: article.subtitle || locSummary || undefined,
+        name: localized.name,
+        description: localized.subtitle || locSummary || undefined,
         address: article.administrativeRegion || locSummary || undefined,
         ...(coords
           ? {
@@ -480,7 +543,6 @@ export function applySeoMetadata(
       };
     }
 
-    const portalMeta = WIKI_PORTALS.find((p) => p.id === article.portal);
     const breadcrumbSchema = {
       '@type': 'BreadcrumbList',
       itemListElement: [
@@ -493,13 +555,13 @@ export function applySeoMetadata(
         {
           '@type': 'ListItem',
           position: 2,
-          name: `بوابة ${portalMeta?.shortLabel ?? article.portal}`,
+          name: localized.portalLabel,
           item: portalUrl
         },
         {
           '@type': 'ListItem',
           position: 3,
-          name: article.name,
+          name: localized.name,
           item: canonical
         }
       ]
@@ -518,8 +580,18 @@ export function applySeoMetadata(
   const hasCategory = category && category !== 'الكل';
   const hasSubcategory = subcategory && subcategory !== 'الكل';
 
-  let title = `دليل المقالات والبوابات — ${siteName}`;
-  let description = `تصفح جميع المقالات والسير والعشائر والأماكن والفنون والأحداث التاريخية الفيلية الموثقة في ${siteName} (${filteredArticles.length} مقالة).`;
+  let title = t3(
+    lang,
+    `دليل المقالات والبوابات — ${siteName}`,
+    `پێڕستی وتارەیل و دەروازەیل — ${siteName}`,
+    `Directory & Portals — ${siteName}`
+  );
+  let description = t3(
+    lang,
+    `تصفح جميع المقالات والسير والعشائر والأماكن والفنون والأحداث التاريخية الفيلية الموثقة في ${siteName} (${filteredArticles.length} مقالة).`,
+    `گشت وتارەیل و ژیاننامەیل و عەشیرەتەیل و شارەیل و ڕووداوە مێژووییەیل لە ${siteName} ببینە (${filteredArticles.length} وتار).`,
+    `Browse all documented Feyli Kurdish articles, biographies, clans, historic cities, and timelines on ${siteName} (${filteredArticles.length} articles).`
+  );
   let canonicalPath = getDirectoryPath();
 
   const breadcrumbItems: Array<Record<string, unknown>> = [
@@ -531,140 +603,177 @@ export function applySeoMetadata(
     }
   ];
 
+  const portalLabel = portalMeta ? translatePortalLabel(portalMeta.id, lang) : '';
+
   if (hasSubcategory) {
     canonicalPath = getSubcategoryPath(subcategory, portal, hasCategory ? category : 'الكل');
     if (portalMeta && hasCategory) {
-      title = `التصنيف الفرعي: ${subcategory} (${category} · بوابة ${portalMeta.shortLabel}) — ${siteName}`;
+      title = `${subcategory} (${category} · ${portalLabel}) — ${siteName}`;
       description = truncateMeta(
-        `مقالات التصنيف الفرعي «${subcategory}» ضمن تصنيف «${category}» في بوابة ${portalMeta.shortLabel} على ${siteName} (${filteredArticles.length} مقالة).`
+        t3(
+          lang,
+          `مقالات التصنيف الفرعي «${subcategory}» ضمن تصنيف «${category}» في ${portalLabel} على ${siteName} (${filteredArticles.length} مقالة).`,
+          `وتارەیل پۆلێنی لاوەکی «${subcategory}» لە ناو «${category}» لە ${portalLabel} لە ${siteName} (${filteredArticles.length} وتار).`,
+          `Articles in subcategory "${subcategory}" under "${category}" in ${portalLabel} on ${siteName} (${filteredArticles.length} articles).`
+        )
       );
       breadcrumbItems.push(
         {
           '@type': 'ListItem',
           position: 2,
-          name: `بوابة ${portalMeta.shortLabel}`,
+          name: portalLabel,
           item: getAbsoluteUrl(getPortalPath(portalMeta.id))
         },
         {
           '@type': 'ListItem',
           position: 3,
-          name: `تصنيف: ${category}`,
+          name: category,
           item: getAbsoluteUrl(getCategoryPath(category, portalMeta.id))
         },
         {
           '@type': 'ListItem',
           position: 4,
-          name: `تصنيف فرعي: ${subcategory}`,
+          name: subcategory,
           item: getAbsoluteUrl(canonicalPath)
         }
       );
     } else if (portalMeta) {
-      title = `التصنيف الفرعي: ${subcategory} في بوابة ${portalMeta.shortLabel} — ${siteName}`;
+      title = `${subcategory} — ${portalLabel} — ${siteName}`;
       description = truncateMeta(
-        `مقالات التصنيف الفرعي «${subcategory}» ضمن بوابة ${portalMeta.shortLabel} في ${siteName} (${filteredArticles.length} مقالة).`
+        t3(
+          lang,
+          `مقالات التصنيف الفرعي «${subcategory}» ضمن ${portalLabel} في ${siteName} (${filteredArticles.length} مقالة).`,
+          `وتارەیل پۆلێنی «${subcategory}» لە ${portalLabel} لە ${siteName} (${filteredArticles.length} وتار).`,
+          `Articles in "${subcategory}" within ${portalLabel} on ${siteName} (${filteredArticles.length} articles).`
+        )
       );
       breadcrumbItems.push(
         {
           '@type': 'ListItem',
           position: 2,
-          name: `بوابة ${portalMeta.shortLabel}`,
+          name: portalLabel,
           item: getAbsoluteUrl(getPortalPath(portalMeta.id))
         },
         {
           '@type': 'ListItem',
           position: 3,
-          name: `تصنيف فرعي: ${subcategory}`,
+          name: subcategory,
           item: getAbsoluteUrl(canonicalPath)
         }
       );
     } else if (hasCategory) {
-      title = `التصنيف الفرعي: ${subcategory} (${category}) — ${siteName}`;
+      title = `${subcategory} (${category}) — ${siteName}`;
       description = truncateMeta(
-        `مقالات التصنيف الفرعي «${subcategory}» ضمن تصنيف «${category}» في موسوعة ${siteName} (${filteredArticles.length} مقالة).`
+        t3(
+          lang,
+          `مقالات التصنيف الفرعي «${subcategory}» ضمن تصنيف «${category}» في موسوعة ${siteName} (${filteredArticles.length} مقالة).`,
+          `وتارەیل پۆلێنی «${subcategory}» لە ناو «${category}» لە زانستنامەی ${siteName} (${filteredArticles.length} وتار).`,
+          `Articles in "${subcategory}" under "${category}" on ${siteName} (${filteredArticles.length} articles).`
+        )
       );
       breadcrumbItems.push(
         {
           '@type': 'ListItem',
           position: 2,
-          name: `تصنيف: ${category}`,
+          name: category,
           item: getAbsoluteUrl(getCategoryPath(category))
         },
         {
           '@type': 'ListItem',
           position: 3,
-          name: `تصنيف فرعي: ${subcategory}`,
+          name: subcategory,
           item: getAbsoluteUrl(canonicalPath)
         }
       );
     } else {
-      title = `التصنيف الفرعي: ${subcategory} — ${siteName}`;
+      title = `${subcategory} — ${siteName}`;
       description = truncateMeta(
-        `جميع المقالات الموثقة في التصنيف الفرعي «${subcategory}» ضمن موسوعة ${siteName} (${filteredArticles.length} مقالة).`
+        t3(
+          lang,
+          `جميع المقالات الموثقة في التصنيف الفرعي «${subcategory}» ضمن موسوعة ${siteName} (${filteredArticles.length} مقالة).`,
+          `گشت وتارەیل بەڵگەدار لە پۆلێنی «${subcategory}» لە زانستنامەی ${siteName} (${filteredArticles.length} وتار).`,
+          `All documented articles in "${subcategory}" on ${siteName} (${filteredArticles.length} articles).`
+        )
       );
       breadcrumbItems.push(
         {
           '@type': 'ListItem',
           position: 2,
-          name: 'الفهرس والتصنيفات',
+          name: t3(lang, 'الفهرس والتصنيفات', 'پێڕست و پۆلێنەیل', 'Directory'),
           item: getAbsoluteUrl(getDirectoryPath())
         },
         {
           '@type': 'ListItem',
           position: 3,
-          name: `تصنيف فرعي: ${subcategory}`,
+          name: subcategory,
           item: getAbsoluteUrl(canonicalPath)
         }
       );
     }
   } else if (portalMeta && hasCategory) {
-    title = `تصنيف: ${category} في بوابة ${portalMeta.shortLabel} — ${siteName}`;
+    title = `${category} · ${portalLabel} — ${siteName}`;
     description = truncateMeta(
-      `مقالات تصنيف «${category}» ضمن بوابة ${portalMeta.shortLabel} في ${siteName} (${filteredArticles.length} مقالة موثقة).`
+      t3(
+        lang,
+        `مقالات تصنيف «${category}» ضمن ${portalLabel} في ${siteName} (${filteredArticles.length} مقالة موثقة).`,
+        `وتارەیل پۆلێنی «${category}» لە ${portalLabel} لە ${siteName} (${filteredArticles.length} وتار).`,
+        `Articles in "${category}" under ${portalLabel} on ${siteName} (${filteredArticles.length} articles).`
+      )
     );
     canonicalPath = getCategoryPath(category, portalMeta.id);
     breadcrumbItems.push(
       {
         '@type': 'ListItem',
         position: 2,
-        name: `بوابة ${portalMeta.shortLabel}`,
+        name: portalLabel,
         item: getAbsoluteUrl(getPortalPath(portalMeta.id))
       },
       {
         '@type': 'ListItem',
         position: 3,
-        name: `تصنيف: ${category}`,
+        name: category,
         item: getAbsoluteUrl(canonicalPath)
       }
     );
   } else if (portalMeta) {
-    title = `بوابة ${portalMeta.shortLabel} — ${siteName}`;
+    title = `${portalLabel} — ${siteName}`;
     description = truncateMeta(
-      `بوابة ${portalMeta.shortLabel} في ${siteName}: ${portalMeta.description} (${filteredArticles.length} مقالة موثقة).`
+      t3(
+        lang,
+        `بوابة ${portalMeta.shortLabel} في ${siteName}: ${portalMeta.description} (${filteredArticles.length} مقالة موثقة).`,
+        `${portalLabel} لە ${siteName} (${filteredArticles.length} وتاری بەڵگەدار).`,
+        `${portalLabel} on ${siteName} (${filteredArticles.length} documented articles).`
+      )
     );
     canonicalPath = getPortalPath(portalMeta.id);
     breadcrumbItems.push({
       '@type': 'ListItem',
       position: 2,
-      name: `بوابة ${portalMeta.shortLabel}`,
+      name: portalLabel,
       item: getAbsoluteUrl(canonicalPath)
     });
   } else if (hasCategory) {
-    title = `تصنيف: ${category} — ${siteName}`;
+    title = `${category} — ${siteName}`;
     description = truncateMeta(
-      `جميع المقالات الموثقة في تصنيف «${category}» ضمن موسوعة ${siteName} (${filteredArticles.length} مقالة).`
+      t3(
+        lang,
+        `جميع المقالات الموثقة في تصنيف «${category}» ضمن موسوعة ${siteName} (${filteredArticles.length} مقالة).`,
+        `گشت وتارەیل بەڵگەدار لە پۆلێنی «${category}» لە زانستنامەی ${siteName} (${filteredArticles.length} وتار).`,
+        `All documented articles in category "${category}" on ${siteName} (${filteredArticles.length} articles).`
+      )
     );
     canonicalPath = getCategoryPath(category);
     breadcrumbItems.push(
       {
         '@type': 'ListItem',
         position: 2,
-        name: 'الفهرس والتصنيفات',
+        name: t3(lang, 'الفهرس والتصنيفات', 'پێڕست و پۆلێنەیل', 'Directory'),
         item: getAbsoluteUrl(getDirectoryPath())
       },
       {
         '@type': 'ListItem',
         position: 3,
-        name: `تصنيف: ${category}`,
+        name: category,
         item: getAbsoluteUrl(canonicalPath)
       }
     );
@@ -672,27 +781,23 @@ export function applySeoMetadata(
     breadcrumbItems.push({
       '@type': 'ListItem',
       position: 2,
-      name: 'دليل المقالات والبوابات',
+      name: t3(lang, 'دليل المقالات والبوابات', 'پێڕستی وتارەیل و دەروازەیل', 'Directory & Portals'),
       item: getAbsoluteUrl(canonicalPath)
     });
   }
 
   const canonical = getAbsoluteUrl(canonicalPath);
+  const firstArticleImage = filteredArticles.find((a) => a.imageUrl?.trim())?.imageUrl;
 
-  document.title = title;
-  upsertMetaTag('name', 'description', description);
-  upsertCanonicalLink(canonical);
-  upsertMetaTag('property', 'og:type', 'website');
-  upsertMetaTag('property', 'og:site_name', siteName);
-  upsertMetaTag('property', 'og:locale', ogLocale);
-  upsertMetaTag('property', 'og:title', title);
-  upsertMetaTag('property', 'og:description', description);
-  upsertMetaTag('property', 'og:url', canonical);
-  upsertMetaTag('property', 'og:image', defaultImage);
-  upsertMetaTag('name', 'twitter:card', 'summary_large_image');
-  upsertMetaTag('name', 'twitter:title', title);
-  upsertMetaTag('name', 'twitter:description', description);
-  upsertMetaTag('name', 'twitter:image', defaultImage);
+  applySocialPreviewTags({
+    title,
+    description,
+    canonical,
+    siteName,
+    ogLocale,
+    imageUrl: firstArticleImage,
+    portal: portalMeta?.id ?? null
+  });
 
   upsertJsonLd({
     '@context': 'https://schema.org',
@@ -709,7 +814,7 @@ export function applySeoMetadata(
           itemListElement: filteredArticles.slice(0, 50).map((art, idx) => ({
             '@type': 'ListItem',
             position: idx + 1,
-            name: art.name,
+            name: getLocalizedArticle(art, lang).name,
             url: getAbsoluteUrl(getArticlePath(art.id))
           }))
         }

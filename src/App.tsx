@@ -34,8 +34,18 @@ import {
   INITIAL_ARTICLES
 } from './data/seedData';
 import { useBookmarks } from './hooks/useBookmarks';
-import { useLanguage } from './i18n/LanguageContext';
-import { getSiteBrand } from './i18n/translations';
+import { SUPPORTED_LANGUAGES, useLanguage } from './i18n/LanguageContext';
+import { getLocalizedArticle } from './i18n/articleTranslations';
+import {
+  getSiteBrand,
+  t3,
+  translateCategory,
+  translateSubcategory
+} from './i18n/translations';
+import {
+  DEFAULT_SOCIAL_PREVIEW_IMAGE,
+  resolvePreviewThumbnail
+} from './utils/previewThumbnails';
 
 const DashboardView = lazy(() =>
   import('./components/DashboardView').then((mod) => ({ default: mod.DashboardView }))
@@ -183,7 +193,7 @@ const INITIAL_KNOWN_SUBCATEGORIES = Array.from(
 const FEYLI_EXPANSION_IDS = new Set(FEYLI_EXPANSION_ARTICLES.map((a) => a.id));
 
 export default function App() {
-  const { lang, isEn, isRtl, toggleLang } = useLanguage();
+  const { lang, isEn, isRtl, setLang, toggleLang } = useLanguage();
   // ---------------- حالة المصادقة (Firebase Auth) ----------------
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState<boolean>(false);
@@ -1166,14 +1176,15 @@ export default function App() {
 
       if (matchedArticle) {
         const stubInfo = evaluateArticleStubStatus(matchedArticle);
+        const loc = getLocalizedArticle(matchedArticle, lang);
         return {
           kind: 'article',
           articleId: matchedArticle.id,
-          title: matchedArticle.name,
-          subtitle: matchedArticle.subtitle,
+          title: loc.name,
+          subtitle: loc.subtitle,
           portal: matchedArticle.portal,
-          summary: buildExcerpt(matchedArticle.summary),
-          imageUrl: matchedArticle.imageUrl,
+          summary: buildExcerpt(loc.summary),
+          imageUrl: resolvePreviewThumbnail(matchedArticle.imageUrl, matchedArticle.portal),
           initials: matchedArticle.initials,
           accentTone: matchedArticle.accentTone,
           isStub: stubInfo.isStub,
@@ -1183,14 +1194,24 @@ export default function App() {
 
       const categoryArticles = articles.filter((a) => a.categories.includes(normalized));
       if (categoryArticles.length > 0) {
+        const firstArt = categoryArticles[0];
+        const localizedCat = translateCategory(normalized, lang);
         return {
           kind: 'category',
-          title: normalized,
+          title: localizedCat,
           count: categoryArticles.length,
-          summary: `يجمع هذا التصنيف ${categoryArticles.length} ${
-            categoryArticles.length === 1 ? 'مقالة موثقة' : 'مقالات موثقة'
-          } في ويكي فيلي مرتبطة بموضوع «${normalized}».`,
-          relatedTitles: categoryArticles.slice(0, 3).map((a) => a.name)
+          imageUrl: resolvePreviewThumbnail(firstArt?.imageUrl, firstArt?.portal),
+          summary: t3(
+            lang,
+            `يجمع هذا التصنيف ${categoryArticles.length} ${
+              categoryArticles.length === 1 ? 'مقالة موثقة' : 'مقالات موثقة'
+            } في ويكي فيلي مرتبطة بموضوع «${normalized}».`,
+            `ئێ پۆلێنە ${categoryArticles.length} وتار بەڵگەنامەکریای لە ویکی فیلی دەربارەی «${localizedCat}» کۆ دەکاتەوە.`,
+            `This category collects ${categoryArticles.length} documented ${
+              categoryArticles.length === 1 ? 'entry' : 'entries'
+            } in Wiki Feyli related to "${localizedCat}".`
+          ),
+          relatedTitles: categoryArticles.slice(0, 3).map((a) => getLocalizedArticle(a, lang).name)
         };
       }
 
@@ -1198,24 +1219,42 @@ export default function App() {
         getEffectiveSubcategories(a).includes(normalized)
       );
       if (subcategoryArticles.length > 0) {
+        const firstArt = subcategoryArticles[0];
+        const localizedSub = translateSubcategory(normalized, lang);
         return {
           kind: 'subcategory',
-          title: normalized,
+          title: localizedSub,
           count: subcategoryArticles.length,
-          summary: `تصنيف فرعي يضم ${subcategoryArticles.length} ${
-            subcategoryArticles.length === 1 ? 'مقالة موثقة' : 'مقالات موثقة'
-          } حول «${normalized}» داخل الموسوعة.`,
-          relatedTitles: subcategoryArticles.slice(0, 3).map((a) => a.name)
+          imageUrl: resolvePreviewThumbnail(firstArt?.imageUrl, firstArt?.portal),
+          summary: t3(
+            lang,
+            `تصنيف فرعي يضم ${subcategoryArticles.length} ${
+              subcategoryArticles.length === 1 ? 'مقالة موثقة' : 'مقالات موثقة'
+            } حول «${normalized}» داخل الموسوعة.`,
+            `ژێرپۆلێنێگە کە ${subcategoryArticles.length} وتار بەڵگەنامەکریای دەربارەی «${localizedSub}» لە موسوعەدا لە خۆ دەگرێد.`,
+            `Subcategory containing ${subcategoryArticles.length} documented ${
+              subcategoryArticles.length === 1 ? 'entry' : 'entries'
+            } on "${localizedSub}".`
+          ),
+          relatedTitles: subcategoryArticles
+            .slice(0, 3)
+            .map((a) => getLocalizedArticle(a, lang).name)
         };
       }
 
       return {
         kind: 'missing',
         title: normalized,
-        summary: `لم تُكتب مقالة مستقلة بعنوان «${normalized}» بعد في ويكي فيلي. انقر للبدء بكتابتها الآن ليتم ربطها تلقائياً باللون الأزرق في جميع المقالات.`
+        imageUrl: DEFAULT_SOCIAL_PREVIEW_IMAGE,
+        summary: t3(
+          lang,
+          `لم تُكتب مقالة مستقلة بعنوان «${normalized}» بعد في ويكي فيلي. انقر للبدء بكتابتها الآن ليتم ربطها تلقائياً باللون الأزرق في جميع المقالات.`,
+          `هێشتا وتارێگ سەربەخۆ وە ناو «${normalized}» لە ویکی فیلی نەنووسیایە. کلیک بکە ئەڕا دەستپێکردن و نووسینی ئێستا.`,
+          `No standalone article titled "${normalized}" exists in Wiki Feyli yet. Click to start writing it now and automatically link it across all articles.`
+        )
       };
     };
-  }, [articles, wikiAutoLinkIndex]);
+  }, [articles, wikiAutoLinkIndex, lang]);
 
   const handleWikiLinkClick = (targetTitle: string, fromAdmin = false) => {
     const normalized = targetTitle.trim();
@@ -2463,11 +2502,13 @@ export default function App() {
                 <button
                   type="button"
                   onClick={toggleLang}
-                  title={isEn ? 'التبديل إلى العربية' : 'Switch to English'}
+                  title={t3(lang, 'تبديل لغة العرض', 'گۆڕینی زمان پیشاندان', 'Switch display language')}
                   className="px-2.5 py-1.5 bg-white hover:bg-[#eaf3ff] text-[#202122] border border-[#a2a9b1] text-xs font-semibold rounded inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
                 >
                   <Globe className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
-                  <span>{isEn ? 'العربية' : 'EN'}</span>
+                  <span>
+                    {SUPPORTED_LANGUAGES.find((item) => item.code === lang)?.shortLabel ?? 'عربي'}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -2981,9 +3022,12 @@ export default function App() {
             <span className="font-bold text-[#202122]">{brand.name}</span>
             <span aria-hidden="true" className="mx-2 text-[#c8ccd1]">·</span>
             <span>
-              {isEn
-                ? 'Content available under CC BY-SA 4.0'
-                : 'المحتوى متاح بموجب رخصة المشاع الإبداعي CC BY-SA 4.0'}
+              {t3(
+                lang,
+                'المحتوى متاح بموجب رخصة المشاع الإبداعي CC BY-SA 4.0',
+                'ناوەڕۆک وە مۆڵەتی ئازاد CC BY-SA 4.0 بەردەستە',
+                'Content available under CC BY-SA 4.0'
+              )}
             </span>
           </div>
 
@@ -2998,7 +3042,7 @@ export default function App() {
               }}
               className="hover:underline whitespace-nowrap"
             >
-              {isEn ? 'About & Charter' : 'عن ويكي فيلي'}
+              {t3(lang, 'عن ويكي فيلي', 'دەربارەی ویکی فیلی', 'About & Charter')}
             </a>
             <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
             <a
@@ -3011,7 +3055,7 @@ export default function App() {
               }}
               className="hover:underline whitespace-nowrap"
             >
-              {isEn ? 'Privacy & License' : 'الخصوصية والرخصة'}
+              {t3(lang, 'الخصوصية والرخصة', 'نهێنی و مۆڵەت', 'Privacy & License')}
             </a>
             <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
             <a
@@ -3024,7 +3068,7 @@ export default function App() {
               }}
               className="hover:underline whitespace-nowrap"
             >
-              {isEn ? 'My Contributions' : 'مساهماتي'}
+              {t3(lang, 'مساهماتي', 'بەشدارییەکانم', 'My Contributions')}
             </a>
             <span aria-hidden="true" className="text-[#c8ccd1]">·</span>
             <button
@@ -3032,17 +3076,36 @@ export default function App() {
               onClick={() => openNewArticleModal()}
               className="hover:underline cursor-pointer whitespace-nowrap"
             >
-              {isEn ? 'Contribute' : 'أضف مقالة'}
+              {t3(lang, 'أضف مقالة', 'وتارێگ بنویس', 'Contribute')}
             </button>
             <PWAInstallButton variant="footer" />
-            <button
-              type="button"
-              onClick={toggleLang}
-              className="inline-flex items-center gap-1 px-2 py-0.5 border border-[#c8ccd1] bg-white hover:bg-[#eaf3ff] text-[#202122] rounded-xs font-semibold cursor-pointer whitespace-nowrap"
+            <div
+              role="group"
+              aria-label={t3(lang, 'اختيار اللغة', 'هەڵبژاردنی زمان', 'Language switcher')}
+              className="inline-flex items-center border border-[#c8ccd1] bg-white rounded-xs overflow-hidden"
             >
-              <Globe className="w-3 h-3 text-[#3366cc]" aria-hidden="true" />
-              <span>{isEn ? 'العربية' : 'English'}</span>
-            </button>
+              <span className="px-1.5 text-[#3366cc] inline-flex items-center" aria-hidden="true">
+                <Globe className="w-3 h-3" />
+              </span>
+              {SUPPORTED_LANGUAGES.map((option) => {
+                const isActive = option.code === lang;
+                return (
+                  <button
+                    key={option.code}
+                    type="button"
+                    onClick={() => setLang(option.code)}
+                    aria-pressed={isActive}
+                    className={`px-2 py-0.5 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap border-s border-[#eaecf0] ${
+                      isActive
+                        ? 'bg-[#3366cc] text-white'
+                        : 'text-[#202122] hover:bg-[#eaf3ff] hover:text-[#3366cc]'
+                    }`}
+                  >
+                    {option.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       </footer>

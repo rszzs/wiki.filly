@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { FEYLI_DICTIONARY_METADATA } from '../data/seedData';
 import { useLanguage } from '../i18n/LanguageContext';
-import { translateCategory, translatePortalLabel } from '../i18n/translations';
+import { t3, translateCategory, translatePortalLabel } from '../i18n/translations';
 import { Article, WIKI_PORTALS, WikiPortal } from '../types/encyclopedia';
 import {
   getAboutPath,
@@ -125,7 +125,7 @@ export function WikiSidebar({
       )}
 
       <aside
-        aria-label={isEn ? 'Encyclopedia navigation' : 'قائمة التصفح الجانبية'}
+        aria-label={t3(lang, 'قائمة التصفح الجانبية', 'لیست ڕێنیشاندەر تەنیشت', 'Encyclopedia navigation')}
         className={`fixed lg:sticky top-0 lg:top-14 inset-y-0 ${
           isRtl ? 'right-0 lg:border-l' : 'left-0 lg:border-r'
         } z-50 lg:z-20 w-[82vw] max-w-[300px] lg:w-60 bg-[#f8f9fa] border-[#eaecf0] lg:h-[calc(100vh-3.5rem)] overflow-y-auto transition-transform duration-200 ease-out shrink-0 ${
@@ -139,12 +139,12 @@ export function WikiSidebar({
         {/* Mobile & Tablet Drawer Header */}
         <div className="lg:hidden sticky top-0 z-10 flex items-center justify-between px-4 h-14 bg-white border-b border-[#eaecf0]">
           <span className="wiki-title text-lg font-bold text-[#202122]">
-            {isEn ? 'Wiki Feyli' : 'ويكي فيلي'}
+            {t3(lang, 'ويكي فيلي', 'ویکی فیلی', 'Wiki Feyli')}
           </span>
           <button
             type="button"
             onClick={onCloseMobile}
-            aria-label={isEn ? 'Close menu' : 'إغلاق القائمة'}
+            aria-label={t3(lang, 'إغلاق القائمة', 'بەسانی لیست', 'Close menu')}
             className="inline-flex items-center justify-center w-10 h-10 -me-1 rounded text-[#54595d] hover:text-[#202122] hover:bg-[#f8f9fa] cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
@@ -157,7 +157,7 @@ export function WikiSidebar({
             <section className="space-y-1.5 pb-4 border-b border-[#eaecf0]">
               <div className="flex items-center gap-1.5 px-2 text-[11px] font-bold text-[#54595d]">
                 <List className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
-                <span>{isEn ? 'On this page' : 'محتويات المقالة'}</span>
+                <span>{t3(lang, 'محتويات المقالة', 'ناوەڕۆکی وتار', 'On this page')}</span>
               </div>
               <ol className="space-y-0.5 text-xs">
                 <li>
@@ -166,7 +166,7 @@ export function WikiSidebar({
                     onClick={onCloseMobile}
                     className="block px-2.5 py-1.5 rounded-xs text-[#3366cc] hover:bg-white truncate"
                   >
-                    {isEn ? 'Introduction' : 'المقدمة'}
+                    {t3(lang, 'المقدمة', 'پێشەکی', 'Introduction')}
                   </a>
                 </li>
                 {articleToc.items.map((item) => (
@@ -200,7 +200,7 @@ export function WikiSidebar({
           )}
 
           {/* 2. Core Navigation */}
-          <nav aria-label={isEn ? 'Main links' : 'التنقل الرئيسي'} className="space-y-0.5">
+          <nav aria-label={t3(lang, 'التنقل الرئيسي', 'ڕێنیشاندەری سەرەکی', 'Main links')} className="space-y-0.5">
             <a
               href={getHomePath()}
               onClick={(e) => {
@@ -213,7 +213,7 @@ export function WikiSidebar({
               className={navLinkClass(activePage === 'home')}
             >
               <Home className="w-4 h-4 text-[#3366cc] shrink-0" aria-hidden="true" />
-              <span>{isEn ? 'Home' : 'الصفحة الرئيسية'}</span>
+              <span>{t3(lang, 'الصفحة الرئيسية', 'پەڕەی سەرەکی', 'Home')}</span>
             </a>
 
             <a
@@ -228,7 +228,7 @@ export function WikiSidebar({
               className={navLinkClass(activePage === 'directory' && selectedPortal === 'الكل' && selectedCategory === 'الكل')}
             >
               <Compass className="w-4 h-4 text-[#3366cc] shrink-0" aria-hidden="true" />
-              <span>{isEn ? 'All Portals & Index' : 'الفهرس والبوابات'}</span>
+              <span>{t3(lang, 'الفهرس والبوابات', 'پێڕست و دەروازەیل', 'All Portals & Index')}</span>
             </a>
 
             <a
@@ -243,7 +243,7 @@ export function WikiSidebar({
               className={navLinkClass(activePage === 'search')}
             >
               <Search className="w-4 h-4 text-[#3366cc] shrink-0" aria-hidden="true" />
-              <span>{isEn ? 'Advanced Search' : 'البحث المتقدم'}</span>
+              <span>{t3(lang, 'البحث المتقدم', 'گەڕیانی پێشکەوتوو', 'Advanced Search')}</span>
             </a>
 
             <button
@@ -252,7 +252,7 @@ export function WikiSidebar({
               className={`${navLinkClass(false)} cursor-pointer ${isRtl ? 'text-right' : 'text-left'}`}
             >
               <Shuffle className="w-4 h-4 text-[#14866d] shrink-0" aria-hidden="true" />
-              <span>{isEn ? 'Random Article' : 'مقالة عشوائية'}</span>
+              <span>{t3(lang, 'مقالة عشوائية', 'وتارێگ هەڕەمەکی', 'Random Article')}</span>
             </button>
 
             <a
@@ -267,7 +267,7 @@ export function WikiSidebar({
               className={navLinkClass(activePage === 'contributions')}
             >
               <UserCheck className="w-4 h-4 text-[#54595d] shrink-0" aria-hidden="true" />
-              <span>{isEn ? 'My Contributions' : 'مساهماتي'}</span>
+              <span>{t3(lang, 'مساهماتي', 'بەشدارییەکانم', 'My Contributions')}</span>
             </a>
 
             <a
@@ -282,7 +282,7 @@ export function WikiSidebar({
               className={navLinkClass(activePage === 'about')}
             >
               <Info className="w-4 h-4 text-[#54595d] shrink-0" aria-hidden="true" />
-              <span>{isEn ? 'About & Charter' : 'عن ويكي فيلي'}</span>
+              <span>{t3(lang, 'عن ويكي فيلي', 'دەربارەی ویکی فیلی', 'About & Charter')}</span>
             </a>
 
             <a
@@ -297,7 +297,7 @@ export function WikiSidebar({
               className={navLinkClass(activePage === 'legal')}
             >
               <Scale className="w-4 h-4 text-[#54595d] shrink-0" aria-hidden="true" />
-              <span>{isEn ? 'License & Privacy' : 'الرخصة والخصوصية'}</span>
+              <span>{t3(lang, 'الرخصة والخصوصية', 'مۆڵەت و نهێنی', 'License & Privacy')}</span>
             </a>
           </nav>
 
@@ -306,12 +306,12 @@ export function WikiSidebar({
             <div className="flex items-center justify-between px-2 text-[11px] font-bold text-[#54595d]">
               <span className="inline-flex items-center gap-1.5">
                 <BookOpen className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
-                <span>{isEn ? 'Portals' : 'البوابات التسع'}</span>
+                <span>{t3(lang, 'البوابات التسع', 'نۆ دەروازە', 'Portals')}</span>
               </span>
               <span className="font-mono-tabular text-[10.5px]">{WIKI_PORTALS.length}</span>
             </div>
 
-            <nav aria-label={isEn ? 'Thematic portals' : 'بوابات الموسوعة'} className="space-y-0.5">
+            <nav aria-label={t3(lang, 'بوابات الموسوعة', 'دەروازەیل موسوعە', 'Thematic portals')} className="space-y-0.5">
               {WIKI_PORTALS.map((portal) => {
                 const isActive = activePage === 'directory' && selectedPortal === portal.id;
                 const count =
@@ -359,7 +359,7 @@ export function WikiSidebar({
               >
                 <span className="inline-flex items-center gap-1.5">
                   <FolderTree className="w-3.5 h-3.5 text-[#14866d]" aria-hidden="true" />
-                  <span>{isEn ? 'Browse by Topic' : 'تصفح حسب الموضوع'}</span>
+                  <span>{t3(lang, 'تصفح حسب الموضوع', 'پۆلێنەیل', 'Browse by Topic')}</span>
                 </span>
                 {isTopicsOpen ? (
                   <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />

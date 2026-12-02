@@ -101,6 +101,541 @@ function extractIsoDate(raw?: string): string {
   return new Date().toISOString().slice(0, 10);
 }
 
+const DEFAULT_OG_IMAGE_REL = '/assets/images/baghdad_shorja_bazaar_1795647836203.jpg';
+
+const PORTAL_PREVIEW_META: Record<
+  string,
+  {
+    titleAr: string;
+    descAr: string;
+    titleSdh: string;
+    descSdh: string;
+    titleEn: string;
+    descEn: string;
+    image: string;
+    portalAr: string;
+  }
+> = {
+  articles: {
+    portalAr: 'المقالات والدراسات',
+    titleAr: 'بوابة المقالات والدراسات — ويكي فيلي',
+    descAr: 'دراسات تاريخية وثقافية واجتماعية واقتصادية موثقة حول تاريخ وتراث الأكراد الفيليين.',
+    titleSdh: 'دەروازەی وتارەیل و لێکۆڵینەوە — ویکی فیلی',
+    descSdh: 'لێکۆڵینەوەی مێژوویی و کەلەپووری و کۆمەڵایەتی دەربارەی کوردەیل فیلی.',
+    titleEn: 'Articles & Studies Portal — Wiki Feyli',
+    descEn: 'Documented historical, cultural, social, and economic studies on Feyli Kurdish heritage.',
+    image: '/assets/images/feyli_heritage_crafts_1795647837850.jpg'
+  },
+  personalities: {
+    portalAr: 'الشخصيات والأعلام',
+    titleAr: 'بوابة الشخصيات والأعلام — ويكي فيلي',
+    descAr: 'تراجم وسير موثقة للرواد والعلماء والقادة والشعراء والفنانين والأعلام الفيليين.',
+    titleSdh: 'دەروازەی کەسایەتییەیل و ناودارەیل — ویکی فیلی',
+    descSdh: 'ژیاننامەی بەڵگەنامەکریای پێشەنگەیل، زانایەیل، شاعیرەیل و هونەرمەندەیل فیلی.',
+    titleEn: 'Personalities & Biographies — Wiki Feyli',
+    descEn: 'Verified biographies of Feyli Kurdish pioneers, scholars, poets, artists, and public figures.',
+    image: '/assets/images/baghdad_shorja_bazaar_1795647836203.jpg'
+  },
+  cities: {
+    portalAr: 'المدن والمعالم والأسواق',
+    titleAr: 'بوابة المدن والمعالم والأسواق — ويكي فيلي',
+    descAr: 'المدن التاريخية والأسواق التراثية والمعالم الأثرية في بغداد وخانقين ومندلي وبدرة وإيلام.',
+    titleSdh: 'دەروازەی شارەیل و بازاڕەیل مێژوویی — ویکی فیلی',
+    descSdh: 'شارەیل مێژوویی و بازاڕەیل کەلەپووری لە بەغدا و خانەقین و مەندەلی و بەدرە و ئیلام.',
+    titleEn: 'Cities, Landmarks & Markets — Wiki Feyli',
+    descEn: 'Historic cities, heritage markets, and landmarks across Baghdad, Khanaqin, Mandali, Badra, and Ilam.',
+    image: '/assets/images/khanaqin_alwand_bridge_1795647834570.jpg'
+  },
+  tribes: {
+    portalAr: 'العشائر والأنساب',
+    titleAr: 'بوابة العشائر والأنساب — ويكي فيلي',
+    descAr: 'الخارطة العشائرية التفاعلية للقبائل والعشائر الفيلية في العراق وإيران والشتات.',
+    titleSdh: 'دەروازەی عەشیرەتەیل و ڕەچەڵەک — ویکی فیلی',
+    descSdh: 'نەخشەی عەشیرەتەیل و هۆزەیل کورد فیلی لە عێراق و ئێران و دەرەوەی وڵات.',
+    titleEn: 'Tribes & Genealogies — Wiki Feyli',
+    descEn: 'Interactive directory of Feyli Kurdish tribes, clans, and lineages across Iraq, Iran, and the diaspora.',
+    image: '/assets/images/ilam_wali_fortress_1795647836912.jpg'
+  },
+  documents: {
+    portalAr: 'الوثائق والقرارات',
+    titleAr: 'بوابة الوثائق والقرارات — ويكي فيلي',
+    descAr: 'أرشيف الوثائق الرسمية والقرارات التاريخية والمعاهدات وقرار 666 وإلغائه.',
+    titleSdh: 'دەروازەی بەڵگەنامەیل و بڕیارەیل — ویکی فیلی',
+    descSdh: 'ئەرشیڤی بەڵگەنامە فەرمییەیل و بڕیارەیل مێژوویی و بڕیاری ٦٦٦ و هەڵوەشانەوەی.',
+    titleEn: 'Documents & Decrees — Wiki Feyli',
+    descEn: 'Official archival decrees, treaties, judicial rulings, and Decree 666 records.',
+    image: '/assets/images/ilam_wali_fortress_1795647836912.jpg'
+  },
+  martyrs: {
+    portalAr: 'بوابة الشهداء',
+    titleAr: 'بوابة الشهداء — ويكي فيلي',
+    descAr: 'توثيق رموز الشهادة وشهداء التهجير القسري والتغييب والذاكرة الجمعية الفيلية.',
+    titleSdh: 'دەروازەی شەهیدەیل — ویکی فیلی',
+    descSdh: 'بەڵگەنامەکردنی شەهیدەیل کۆچپێکردنی زۆرەملێ و ونکراوەیل و یادەوەری گشتیی فیلی.',
+    titleEn: 'Martyrs Portal — Wiki Feyli',
+    descEn: 'Documenting martyrs of forced deportation, disappearance, and Feyli collective memory.',
+    image: '/assets/images/feyli_memorial_courtyard_1795647838673.jpg'
+  },
+  media: {
+    portalAr: 'بوابة الفيديو والصور',
+    titleAr: 'بوابة الفيديو والصور — ويكي فيلي',
+    descAr: 'أرشيف الصور التاريخية والوثائقية والتقارير المرئية لتراث الأكراد الفيليين.',
+    titleSdh: 'دەروازەی ڤیدیۆ و وێنەیل — ویکی فیلی',
+    descSdh: 'ئەرشیڤی وێنەیل مێژوویی و بەڵگەنامەیی و ڕاپۆرتەیل ڤیدیۆیی کەلەپووری فیلی.',
+    titleEn: 'Video & Photo Archive — Wiki Feyli',
+    descEn: 'Historical photography, archival media, and documentary footage of Feyli Kurdish heritage.',
+    image: '/assets/images/baghdad_shorja_bazaar_1795647836203.jpg'
+  },
+  timeline: {
+    portalAr: 'الخط الزمني',
+    titleAr: 'الخط الزمني التاريخي — ويكي فيلي',
+    descAr: 'المحطات التاريخية الموثقة من العصور القديمة والوسيطة حتى القرن العشرين والعصر الحديث.',
+    titleSdh: 'هێڵی کاتی مێژوویی — ویکی فیلی',
+    descSdh: 'وێستگەیل مێژوویی بەڵگەنامەکریای لە سەردەمە کۆنەکانەوە تا سەدەی بیستەم و ئەمڕوو.',
+    titleEn: 'Historical Timeline — Wiki Feyli',
+    descEn: 'Chronological milestones from ancient and medieval history to the 20th century and modern era.',
+    image: '/assets/images/khanaqin_alwand_bridge_1795647834570.jpg'
+  },
+  dictionary: {
+    portalAr: 'القاموس والأمثال',
+    titleAr: 'القاموس والأمثال الفيلية — ويكي فيلي',
+    descAr: 'القاموس التفاعلي للهجة الكردية الجنوبية (الفيلية) والأمثال الشعبية والحكم التراثية.',
+    titleSdh: 'فەرهەنگ و پەندەیل فیلی — ویکی فیلی',
+    descSdh: 'فەرهەنگ کارلێکەرانەی کوردیی خوارگ (فیلی) و پەندەیل پێشینان و وتەیل کەلەپووری.',
+    titleEn: 'Feyli Dictionary & Proverbs — Wiki Feyli',
+    descEn: 'Interactive Southern Kurdish (Feyli) lexicon, proverbs, and traditional expressions.',
+    image: '/assets/images/feyli_heritage_crafts_1795647837850.jpg'
+  }
+};
+
+const PORTAL_AR_TO_IMAGE: Record<string, string> = Object.values(PORTAL_PREVIEW_META).reduce(
+  (acc, item) => {
+    acc[item.portalAr] = item.image;
+    return acc;
+  },
+  {} as Record<string, string>
+);
+
+interface PagePreviewMeta {
+  title: string;
+  description: string;
+  canonical: string;
+  image: string;
+  imageAlt: string;
+  ogType: 'website' | 'article';
+  ogLocale: 'ar_IQ' | 'sdh_IQ' | 'en_US';
+}
+
+const articlePreviewCache = new Map<
+  string,
+  { expiresAt: number; data: { name: string; subtitle: string; summary: string; imageUrl: string; portal: string } | null }
+>();
+
+function stripWikiMarkupForMeta(raw: string): string {
+  return raw
+    .replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, '$2')
+    .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/'''|''|\*\*/g, '')
+    .replace(/\[\d+\]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function truncatePreviewDesc(text: string, maxLen = 160): string {
+  const clean = stripWikiMarkupForMeta(text);
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen - 1);
+  const lastSpace = sliced.lastIndexOf(' ');
+  return `${(lastSpace > 80 ? sliced.slice(0, lastSpace) : sliced).trim()}…`;
+}
+
+function toAbsolutePreviewImage(baseUrl: string, rawImage?: string, portalAr?: string): string {
+  const cleaned = rawImage?.trim();
+  if (cleaned) {
+    if (/^https?:\/\//i.test(cleaned)) return cleaned;
+    const normalizedPath = cleaned.startsWith('/src/assets/images/')
+      ? cleaned.replace('/src/assets/images/', '/assets/images/')
+      : cleaned.startsWith('/')
+        ? cleaned
+        : `/${cleaned}`;
+    return `${baseUrl}${normalizedPath}`;
+  }
+  const fallbackRel = (portalAr && PORTAL_AR_TO_IMAGE[portalAr]) || DEFAULT_OG_IMAGE_REL;
+  return `${baseUrl}${fallbackRel}`;
+}
+
+async function fetchArticlePreviewById(articleId: string) {
+  const now = Date.now();
+  const cached = articlePreviewCache.get(articleId);
+  if (cached && cached.expiresAt > now) {
+    return cached.data;
+  }
+
+  let found: { name: string; subtitle: string; summary: string; imageUrl: string; portal: string } | null = null;
+
+  if (firebaseProjectId && firebaseWebApiKey) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 1600);
+      const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        firebaseProjectId
+      )}/databases/${encodeURIComponent(firestoreDatabaseId)}/documents/articles/${encodeURIComponent(
+        articleId
+      )}?key=${encodeURIComponent(firebaseWebApiKey)}`;
+      const res = await fetch(url, { signal: controller.signal });
+      clearTimeout(timeout);
+      if (res.ok) {
+        const docJson = (await res.json()) as {
+          fields?: Record<string, { stringValue?: string }>;
+        };
+        const f = docJson.fields ?? {};
+        const name = f.name?.stringValue?.trim();
+        if (name) {
+          found = {
+            name,
+            subtitle: f.subtitle?.stringValue?.trim() ?? '',
+            summary: f.summary?.stringValue?.trim() ?? '',
+            imageUrl: f.imageUrl?.stringValue?.trim() ?? '',
+            portal: f.portal?.stringValue?.trim() ?? ''
+          };
+        }
+      }
+    } catch {
+      // Fallback gracefully below
+    }
+  }
+
+  articlePreviewCache.set(articleId, {
+    expiresAt: now + 5 * 60 * 1000,
+    data: found
+  });
+  return found;
+}
+
+async function resolvePagePreviewMeta(req: Request): Promise<PagePreviewMeta> {
+  const baseUrl = resolveCanonicalOrigin(req);
+  const rawPath = (req.path || '/').replace(/\/+$/, '') || '/';
+  const rawLang = typeof req.query.lang === 'string' ? req.query.lang.trim().toLowerCase() : 'ar';
+  const lang: 'ar' | 'sdh' | 'en' =
+    rawLang === 'sdh' ? 'sdh' : rawLang === 'en' ? 'en' : 'ar';
+  const ogLocale: 'ar_IQ' | 'sdh_IQ' | 'en_US' =
+    lang === 'sdh' ? 'sdh_IQ' : lang === 'en' ? 'en_US' : 'ar_IQ';
+  const pick = (ar: string, sdh: string, en: string) =>
+    lang === 'sdh' ? sdh : lang === 'en' ? en : ar;
+
+  const langSuffix = lang === 'ar' ? '' : `?lang=${lang}`;
+  const canonical = `${baseUrl}${rawPath === '/' ? '/' : rawPath}${langSuffix}`;
+  const siteSuffix = pick('ويكي فيلي', 'ویکی فیلی', 'Wiki Feyli');
+  const defaultTitle = pick(
+    'ويكي فيلي — الموسوعة الحرة للأكراد الفيليين',
+    'ویکی فیلی — موسوعەی ئازادی کوردەیل فیلی',
+    'Wiki Feyli — The Free Encyclopedia of Feyli Kurds'
+  );
+  const defaultDesc = pick(
+    'موسوعة توثيقية حرة شاملة لتراث وتاريخ وأعلام وعشائر ومدن الأكراد الفيليين بالعربية والكردية الجنوبية والإنجليزية.',
+    'موسوعەیەگ ئازاد و بەڵگەنامەیی ئەڕا مێژوو و کەلەپوور و کەسایەتییەیل و عەشیرەتەیل و شارەیل کورد فیلی وە زمان عەرەبی و کوردیی خوارگ و ئینگلیزی.',
+    'An open trilingual encyclopedia documenting Feyli Kurdish history, biographies, tribes, cities, documents, and Southern Kurdish heritage.'
+  );
+  const defaultImg = `${baseUrl}${DEFAULT_OG_IMAGE_REL}`;
+
+  if (rawPath === '/') {
+    return {
+      title: defaultTitle,
+      description: defaultDesc,
+      canonical,
+      image: defaultImg,
+      imageAlt: defaultTitle,
+      ogType: 'website',
+      ogLocale
+    };
+  }
+
+  const segments = rawPath
+    .slice(1)
+    .split('/')
+    .map((s) => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return s;
+      }
+    });
+
+  if (segments[0] === 'article' && segments[1]) {
+    const articleId = segments[1];
+    const art = await fetchArticlePreviewById(articleId);
+    if (art) {
+      const title = `${art.name} — ${siteSuffix}`;
+      const desc = truncatePreviewDesc(
+        `${art.subtitle ? `${art.subtitle}. ` : ''}${art.summary || defaultDesc}`
+      );
+      return {
+        title,
+        description: desc,
+        canonical,
+        image: toAbsolutePreviewImage(baseUrl, art.imageUrl, art.portal),
+        imageAlt: art.name,
+        ogType: 'article',
+        ogLocale
+      };
+    }
+    const readableSlug = articleId.replace(/[-_]+/g, ' ').trim();
+    const fallbackTitle = readableSlug ? `${readableSlug} — ${siteSuffix}` : defaultTitle;
+    return {
+      title: fallbackTitle,
+      description: defaultDesc,
+      canonical,
+      image: defaultImg,
+      imageAlt: fallbackTitle,
+      ogType: 'article',
+      ogLocale
+    };
+  }
+
+  if (segments[0] === 'portal' && segments[1]) {
+    const pMeta = PORTAL_PREVIEW_META[segments[1]];
+    if (pMeta) {
+      const pTitle = pick(pMeta.titleAr, pMeta.titleSdh, pMeta.titleEn);
+      const pDesc = pick(pMeta.descAr, pMeta.descSdh, pMeta.descEn);
+      return {
+        title: pTitle,
+        description: pDesc,
+        canonical,
+        image: `${baseUrl}${pMeta.image}`,
+        imageAlt: pTitle,
+        ogType: 'website',
+        ogLocale
+      };
+    }
+  }
+
+  if (segments[0] === 'directory') {
+    const title = pick(
+      'دليل المقالات والبوابات — ويكي فيلي',
+      'پێڕست وتارەیل و دەروازەیل — ویکی فیلی',
+      'Articles Directory & Portals — Wiki Feyli'
+    );
+    return {
+      title,
+      description: pick(
+        'تصفح جميع المقالات والسير والعشائر والمدن والوثائق الموثقة في موسوعة ويكي فيلي.',
+        'گەشت لە گشت وتارەیل و ژیاننامەیل و عەشیرەتەیل و شارەیل لە موسوعەی ویکی فیلی.',
+        'Browse all documented biographies, tribes, cities, documents, and studies in Wiki Feyli.'
+      ),
+      canonical,
+      image: defaultImg,
+      imageAlt: title,
+      ogType: 'website',
+      ogLocale
+    };
+  }
+
+  if (segments[0] === 'search') {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    const title = q
+      ? pick(`نتائج البحث: «${q}» — ويكي فيلي`, `ئەنجامەیل گەڕیان: «${q}» — ویکی فیلی`, `Search: "${q}" — Wiki Feyli`)
+      : pick('البحث المتقدم — ويكي فيلي', 'گەڕیانی پێشکەوتوو — ویکی فیلی', 'Advanced Search — Wiki Feyli');
+    return {
+      title,
+      description: pick(
+        'بحث ذكي في مقالات وتراجم ومدن وعشائر ووثائق وقاموس موسوعة ويكي فيلي.',
+        'گەڕیانی زیرەک لە وتارەیل و ژیاننامەیل و شارەیل و عەشیرەتەیل و فەرهەنگ ویکی فیلی.',
+        'Smart search across articles, biographies, cities, tribes, documents, and the Feyli dictionary.'
+      ),
+      canonical,
+      image: defaultImg,
+      imageAlt: title,
+      ogType: 'website',
+      ogLocale
+    };
+  }
+
+  if (segments[0] === 'about') {
+    const title = pick(
+      'عن ويكي فيلي ومنهجية التوثيق',
+      'دەربارەی ویکی فیلی و ڕێباز بەڵگەنامەسازی',
+      'About Wiki Feyli & Editorial Charter'
+    );
+    return {
+      title,
+      description: pick(
+        'تعرّف على رسالة ويكي فيلي ومنهجية التوثيق التحريري والبوابات التسع لحفظ تراث الأكراد الفيليين.',
+        'پەیام و ڕێباز بەڵگەنامەسازی و نۆ دەروازەی ویکی فیلی ئەڕا پاراستنی کەلەپووری کورد فیلی بناسە.',
+        'Learn about Wiki Feyli’s mission, editorial standards, and nine thematic portals.'
+      ),
+      canonical,
+      image: `${baseUrl}/assets/images/feyli_heritage_crafts_1795647837850.jpg`,
+      imageAlt: title,
+      ogType: 'website',
+      ogLocale
+    };
+  }
+
+  if (segments[0] === 'legal') {
+    const title = pick(
+      'سياسة الخصوصية وشروط الاستخدام ورخصة المحتوى — ويكي فيلي',
+      'سیاسەتی نهێنی و مۆڵەتی ناوەڕۆک — ویکی فیلی',
+      'Privacy Policy, Terms & CC BY-SA 4.0 License — Wiki Feyli'
+    );
+    return {
+      title,
+      description: pick(
+        'اطلع على سياسة الخصوصية وشروط الاستخدام ورخصة المشاع الإبداعي CC BY-SA 4.0 لموسوعة ويكي فيلي.',
+        'سیاسەتی نهێنی و مەرجەیل بەکارهێنان و مۆڵەتی ئازاد CC BY-SA 4.0 لە ویکی فیلی.',
+        'Review Wiki Feyli’s privacy policy, terms of use, and CC BY-SA 4.0 open content license.'
+      ),
+      canonical,
+      image: `${baseUrl}/assets/images/ilam_wali_fortress_1795647836912.jpg`,
+      imageAlt: title,
+      ogType: 'website',
+      ogLocale
+    };
+  }
+
+  if (segments[0] === 'contributions') {
+    const title = pick(
+      'سجل مساهماتي — ويكي فيلي',
+      'تۆمار بەشدارییەکانم — ویکی فیلی',
+      'My Contributions — Wiki Feyli'
+    );
+    return {
+      title,
+      description: pick(
+        'تابع حالة تعديلاتك ومقترحاتك التحريرية في موسوعة ويكي فيلي.',
+        'بەدواداچوون ئەڕا دۆخی دەستکاری و پێشنیارەیل خوەد لە ویکی فیلی.',
+        'Track your editorial contributions and article proposals in Wiki Feyli.'
+      ),
+      canonical,
+      image: defaultImg,
+      imageAlt: title,
+      ogType: 'website',
+      ogLocale
+    };
+  }
+
+  if (segments[0] === 'category' && segments[1]) {
+    const title = pick(
+      `تصنيف: ${segments[1]} — ويكي فيلي`,
+      `پۆلێن: ${segments[1]} — ویکی فیلی`,
+      `Category: ${segments[1]} — Wiki Feyli`
+    );
+    return {
+      title,
+      description: pick(
+        `تصفح جميع المقالات الموثقة في تصنيف «${segments[1]}» ضمن موسوعة ويكي فيلي.`,
+        `گشت وتارەیل بەڵگەنامەکریای لە پۆلێن «${segments[1]}» لە ویکی فیلی ببینە.`,
+        `Browse all documented articles in category "${segments[1]}" on Wiki Feyli.`
+      ),
+      canonical,
+      image: defaultImg,
+      imageAlt: title,
+      ogType: 'website',
+      ogLocale
+    };
+  }
+
+  if (segments[0] === 'subcategory' && segments[1]) {
+    const title = pick(
+      `التصنيف الفرعي: ${segments[1]} — ويكي فيلي`,
+      `ژێرپۆلێن: ${segments[1]} — ویکی فیلی`,
+      `Subcategory: ${segments[1]} — Wiki Feyli`
+    );
+    return {
+      title,
+      description: pick(
+        `تصفح جميع المقالات الموثقة في التصنيف الفرعي «${segments[1]}» ضمن موسوعة ويكي فيلي.`,
+        `گشت وتارەیل بەڵگەنامەکریای لە ژێرپۆلێن «${segments[1]}» لە ویکی فیلی ببینە.`,
+        `Browse all documented articles in subcategory "${segments[1]}" on Wiki Feyli.`
+      ),
+      canonical,
+      image: defaultImg,
+      imageAlt: title,
+      ogType: 'website',
+      ogLocale
+    };
+  }
+
+  return {
+    title: defaultTitle,
+    description: defaultDesc,
+    canonical,
+    image: defaultImg,
+    imageAlt: defaultTitle,
+    ogType: 'website',
+    ogLocale
+  };
+}
+
+function injectPreviewMetaIntoHtml(html: string, meta: PagePreviewMeta): string {
+  const safeTitle = escapeXml(meta.title);
+  const safeDesc = escapeXml(meta.description);
+  const safeUrl = escapeXml(meta.canonical);
+  const safeImg = escapeXml(meta.image);
+  const safeAlt = escapeXml(meta.imageAlt);
+  const safeType = escapeXml(meta.ogType);
+  const safeLocale = escapeXml(meta.ogLocale);
+
+  let out = html;
+  out = out.replace(/<title>[\s\S]*?<\/title>/i, `<title>${safeTitle}</title>`);
+  out = out.replace(
+    /<meta\s+name="description"[\s\S]*?\/>/i,
+    `<meta name="description" content="${safeDesc}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:type"[\s\S]*?\/>/i,
+    `<meta property="og:type" content="${safeType}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:locale"[\s\S]*?\/>/i,
+    `<meta property="og:locale" content="${safeLocale}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:title"[\s\S]*?\/>/i,
+    `<meta property="og:title" content="${safeTitle}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:description"[\s\S]*?\/>/i,
+    `<meta property="og:description" content="${safeDesc}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:image"[\s\S]*?\/>/i,
+    `<meta property="og:image" content="${safeImg}" />`
+  );
+  out = out.replace(
+    /<meta\s+property="og:image:alt"[\s\S]*?\/>/i,
+    `<meta property="og:image:alt" content="${safeAlt}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="twitter:title"[\s\S]*?\/>/i,
+    `<meta name="twitter:title" content="${safeTitle}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="twitter:description"[\s\S]*?\/>/i,
+    `<meta name="twitter:description" content="${safeDesc}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="twitter:image"[\s\S]*?\/>/i,
+    `<meta name="twitter:image" content="${safeImg}" />`
+  );
+  out = out.replace(
+    /<meta\s+name="twitter:image:alt"[\s\S]*?\/>/i,
+    `<meta name="twitter:image:alt" content="${safeAlt}" />`
+  );
+
+  const extraTags = [
+    `<link rel="canonical" href="${safeUrl}" />`,
+    `<meta property="og:url" content="${safeUrl}" />`,
+    meta.image.startsWith('https://')
+      ? `<meta property="og:image:secure_url" content="${safeImg}" />`
+      : ''
+  ]
+    .filter(Boolean)
+    .join('\n    ');
+
+  out = out.replace(/<\/head>/i, `    ${extraTags}\n  </head>`);
+  return out;
+}
+
 async function fetchLiveFirestoreArticlesForSitemap(): Promise<SitemapArticleEntry[]> {
   const now = Date.now();
   if (sitemapCache && sitemapCache.expiresAt > now) {
@@ -986,14 +1521,45 @@ async function startServer() {
           server: httpServer
         }
       },
-      appType: 'spa'
+      appType: 'custom'
     });
     app.use(vite.middlewares);
+
+    // Inject per-route OpenGraph & Twitter link previews for every HTML route in dev
+    app.get('*', async (req: Request, res: Response, next) => {
+      if (req.path.startsWith('/api/') || /\.[a-z0-9]+$/i.test(req.path)) {
+        next();
+        return;
+      }
+      try {
+        const rawHtml = fs.readFileSync(path.resolve(__dirname, 'index.html'), 'utf8');
+        const previewMeta = await resolvePagePreviewMeta(req);
+        const withMeta = injectPreviewMetaIntoHtml(rawHtml, previewMeta);
+        const transformed = await vite.transformIndexHtml(req.originalUrl, withMeta);
+        res.status(200).set({ 'Content-Type': 'text/html; charset=utf-8' }).end(transformed);
+      } catch (err) {
+        vite.ssrFixStacktrace(err as Error);
+        next(err);
+      }
+    });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req: Request, res: Response) => {
-      res.sendFile(path.join(distDir, 'index.html'));
+    const prodIndexPath = path.join(distDir, 'index.html');
+    const cachedProdHtml = fs.existsSync(prodIndexPath)
+      ? fs.readFileSync(prodIndexPath, 'utf8')
+      : '';
+
+    app.use(express.static(distDir, { index: false }));
+    app.get('*', async (req: Request, res: Response) => {
+      if (!cachedProdHtml) {
+        res.sendFile(prodIndexPath);
+        return;
+      }
+      const previewMeta = await resolvePagePreviewMeta(req);
+      const htmlWithMeta = injectPreviewMetaIntoHtml(cachedProdHtml, previewMeta);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.send(htmlWithMeta);
     });
   }
 

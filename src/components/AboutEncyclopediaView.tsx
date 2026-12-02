@@ -147,11 +147,15 @@ export function AboutEncyclopediaView({
             className="text-[#3366cc] hover:underline inline-flex items-center gap-1"
           >
             <BackArrow className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{isEn ? 'Main Page' : 'الصفحة الرئيسية'}</span>
+            <span>{lang === 'en' ? 'Main Page' : lang === 'sdh' ? 'پەڕەی سەرەکی' : 'الصفحة الرئيسية'}</span>
           </a>
           <span aria-hidden="true">/</span>
           <span className="font-bold text-[#202122]">
-            {isEn ? 'About Wiki Feyli & Editorial Charter' : 'عن ويكي فيلي ومنهجية التوثيق'}
+            {lang === 'en'
+              ? 'About Wiki Feyli & Editorial Charter'
+              : lang === 'sdh'
+                ? 'دەربارەی ویکی فیلی و ڕێباز بەڵگەنامەسازی'
+                : 'عن ويكي فيلي ومنهجية التوثيق'}
           </span>
         </div>
 
@@ -161,26 +165,38 @@ export function AboutEncyclopediaView({
           className="text-[#3366cc] hover:underline inline-flex items-center gap-1 font-semibold cursor-pointer whitespace-nowrap shrink-0"
         >
           <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-          <span>{isEn ? 'اقرأ هذه الصفحة بالعربية' : 'Read in English'}</span>
+          <span>
+            {lang === 'ar'
+              ? 'کوردیی خوارگ (فیلی)'
+              : lang === 'sdh'
+                ? 'Read in English'
+                : 'اقرأ بالعربية'}
+          </span>
         </button>
       </nav>
 
       {/* Hero Editorial Charter */}
       <section className="bg-[#f8f9fa] border border-[#c8ccd1] rounded-xs p-5 sm:p-7 space-y-4">
         <div className="text-xs text-[#54595d] font-medium">
-          {isEn
-            ? 'Institutional Charter · Bilingual Digital Archive · Arabic / English / Feyli Kurdish'
-            : 'الميثاق التحريري · أرشيف رقمي ثنائي اللغة · العربية / الإنكليزية / الكردية الفيلية'}
+          {lang === 'en'
+            ? 'Institutional Charter · Trilingual Digital Archive · Arabic / Southern Kurdish (Feyli) / English'
+            : lang === 'sdh'
+              ? 'پەیماننامەی سەرنووسەری · ئەرشیڤی دیجیتاڵی سێ‌زمانە · عەرەبی / کوردیی خوارگ (فیلی) / ئینگلیزی'
+              : 'الميثاق التحريري · أرشيف رقمي ثلاثي اللغة · العربية / الكردية الجنوبية (الفيلية) / الإنكليزية'}
         </div>
         <h1 className="wiki-title text-2xl sm:text-4xl font-bold text-[#202122] leading-tight max-w-3xl">
-          {isEn
+          {lang === 'en'
             ? `About ${brand.name} — Preserving Feyli Kurdish History, Language & Memory`
-            : `عن ${brand.name} — توثيق تاريخ ولغة وتراث الأكراد الفيليين`}
+            : lang === 'sdh'
+              ? `دەربارەی ${brand.name} — پاراستن و بەڵگەنامەکردنی مێژوو و زمان و کەلەپووری کوردی فیلی`
+              : `عن ${brand.name} — توثيق تاريخ ولغة وتراث الأكراد الفيليين`}
         </h1>
         <p className="text-[15px] leading-relaxed text-[#202122] max-w-3xl">
-          {isEn
+          {lang === 'en'
             ? 'Wiki Feyli is an open, scholarly digital encyclopedia dedicated to documenting the history, biographies, tribal genealogies, historic cities, legal archives, martyrs, oral arts, and Southern Kurdish (Feyli) language across Iraq, Iran, and the global diaspora.'
-            : 'ويكي فيلي هي موسوعة رقمية توثيقية حرة مكرّسة لحفظ وتوثيق تاريخ الأكراد الفيليين، سير أعلامهم وروادهم، أنساب عشائرهم، مدنهم وأسواقهم التاريخية، وثائقهم القانونية، سجل شهدائهم، فنونهم الشفوية، ومعجم لهجتهم الكردية الفيلية في العراق وإيران والشتات.'}
+            : lang === 'sdh'
+              ? 'ویکی فیلی موسوعەیەگ دیجیتاڵی ئازاد و زانستییە ئەڕا پاراستن و بەڵگەنامەکردنی مێژووی کوردەیل فیلی، ژیاننامەی کەسایەتییەیل و پێشەنگەیل، ڕەچەڵەک عەشیرەتەیل، شارەیل و بازاڕەیل مێژوویی، بەڵگەنامەیل یاسایی، تۆمار شەهیدەیل و فەرهەنگ زمان کوردیی خوارگ (فیلی) لە عێراق و ئێران و دەرەوەی وڵات.'
+              : 'ويكي فيلي هي موسوعة رقمية توثيقية حرة مكرّسة لحفظ وتوثيق تاريخ الأكراد الفيليين، سير أعلامهم وروادهم، أنساب عشائرهم، مدنهم وأسواقهم التاريخية، وثائقهم القانونية، سجل شهدائهم، فنونهم الشفوية، ومعجم لهجتهم الكردية الفيلية في العراق وإيران والشتات.'}
         </p>
 
         <div className="pt-2 flex flex-wrap items-center gap-3">

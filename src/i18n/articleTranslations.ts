@@ -987,6 +987,73 @@ export const ARTICLE_ENGLISH_TRANSLATIONS: Record<string, ArticleEnglishTranslat
   }
 };
 
+export const ARTICLE_SDH_TRANSLATIONS: Record<string, ArticleEnglishTranslation> = {
+  'ilam-historical-heartland': {
+    name: 'ئیلام (شار مێژوویی و دڵ پشتکوو)',
+    subtitle: 'پایتەخت مێژوویی پشتکوو و لانکەی زوانی کوردیی خوارگ (فیلی) و کەلەپووری زاگرۆس',
+    field: 'شارەیل مێژوویی و جوگرافیای کلتووری',
+    birthplace: 'پارێزگای ئیلام، ڕۆژئاوای ئێران',
+    summary:
+      'ئیلام — کە لە مێژوودا بە دێباڵا و حوسێنئاباد ناسریا بوو لە سەردەمی والییەیل پشتکوو — پایتەختی مێژوویی پشتکوو و یەکێگ لە گرنگترین ناوەندەیل زوان و کەلەپووری کوردەیل فیلییە و پەیوەندییەکی قووڵی خزمایەتی و بازرگانی لەگەڵ خانەقین، مەندەلی، بەدرە و بەغدا هەیە.'
+  },
+  'badra-jassan-zurbatiya-towns': {
+    name: 'بەدرە و جەسان و زڕباتیە (شارەیل ڕۆژهەڵات واست)',
+    subtitle: 'سێ شاری دێرین لە ڕۆژهەڵاتی پارێزگای واست بە کەلەپوورێگ قووڵی کشتوکاڵی و عەشیرەتی فیلی',
+    field: 'شارەیل مێژوویی و جوگرافیای مرۆیی',
+    birthplace: 'پارێزگای واست، ڕۆژهەڵاتی عێراق',
+    summary:
+      'شارەیل بەدرە و جەسان و زڕباتیە لە ڕۆژهەڵاتی پارێزگای واست یەکێگ لە کۆنترین ناوەندەیل نیشتەجێبوونی کوردەیل فیلی لە عێراقن، کە لە نزیک شاری کۆنی دێر هەڵکەوتوون و سەدەیلێگە پردی بازرگانی نێوان مێزۆپۆتامیا و پشتکوو بوون.'
+  },
+  'rcc-decree-666-1980': {
+    name: 'بڕیاری ئەنجومەنی سەرکردایەتی شۆڕش ژمارە ٦٦٦ی ساڵی ١٩٨٠',
+    subtitle: 'ئەو بڕیارە یاساییەی کە ئەڕا لێسەندنەوەی ڕەگەزنامەی عێراقی و کۆچبەری زۆرەملێی سەدان هەزار کوردی فیلی بەکارهات',
+    field: 'ئەرشیفی یاسایی و مافی مرۆڤ',
+    birthplace: 'بەغدا، عێراق',
+    summary:
+      'بڕیاری ژمارە ٦٦٦ لە ٧ی ئایاری ١٩٨٠ دەرچوو و بووە ئامرازی لێسەندنەوەی ڕەگەزنامە، کۆچبەری زۆرەملێ و دەستبەسەرداگرتنی ماڵ و موڵکی سەدان هەزار کوردی فیلی. دوای ساڵی ٢٠٠٣ ئەم بڕیارە هەڵوەشێنرایەوە و وەک تاوانی جینۆساید ناسێنرا.'
+  },
+  'feyli-genocide-judicial-recognition': {
+    name: 'دانپێدانانی دادوەری و پەرلەمانی بە جینۆسایدی کوردەیل فیلی (٢٠١٠–٢٠١١)',
+    subtitle: 'بڕیاری دادگای باڵای تاوانەیل عێراق و پەرلەمانی عێراق لەسەر جینۆسایدناساندنی تاوانەیل دژ بە کوردەیل فیلی',
+    field: 'دادوەری ڕاگوزەر و یاسای نێودەوڵەتی',
+    birthplace: 'بەغدا، عێراق',
+    summary:
+      'لە ساڵەیل ٢٠١٠ و ٢٠١١ دادگای باڵای تاوانەیل عێراق و ئەنجومەنی نوێنەرانی عێراق بە فەرمی دانیان نا بەوەی کە کۆچبەری زۆرەملێ، لێسەندنەوەی ڕەگەزنامە و بێسەروشوێنکردنی گەنجەیل کوردی فیلی تاوانی جینۆسایدە.'
+  },
+  'shorja-baghdad-feyli-market': {
+    name: 'بازاری شۆرجە و گەڕەکە فیلییەیل بەغدا',
+    subtitle: 'ناوەندی مێژوویی بازرگانی، پیشەسازی و ژیانی کۆمەڵایەتی کوردەیل فیلی لە دڵی بەغدا',
+    field: 'ئابووری، بازرگانی و مێژووی شار',
+    birthplace: 'بەغدا (شۆرجە، بابولشێخ، عەقدولئەکراد، سەدریە)',
+    summary:
+      'بازاری شۆرجە و گەڕەکەیل عەقدولئەکراد، بابولشێخ، قەمبەر عەلی و شەقامی کیفاح سەدەیەک بوو ناوەندی سەرەکی چالاکی بازرگانی، کلتووری و خێرخوازی کوردەیل فیلی لە بەغدا بوون و ڕۆڵی گرنگیان لە ئابووری عێراقدا هەبوو.'
+  },
+  'feyli-language-dictionary': {
+    name: 'زوانی کوردیی خوارگ (زاراوەی فیلی)',
+    subtitle: 'لێکۆڵینەوەی زمانەوانی لەسەر پێکهاتە، شێوەزارەیل و ئەدەبی زوانی کوردیی خوارگ (فیلی)',
+    field: 'زمانەوانی و ئەدەب',
+    birthplace: 'زاگرۆس، خانەقین، مەندەلی، بەدرە، ئیلام، کرماشان و بەغدا',
+    summary:
+      'کوردیی خوارگ (فیلی) یەکێگ لە لقە سەرەکی و دێرینەیل زوانی کوردییە کە لە خانەقین، مەندەلی، بەدرە، بەغدا، ئیلام و کرماشان قسەی پێ دەکرێ و خاوەن کەلەپوورێگ دەوڵەمەندی شێعر، هۆرە و پەندی پێشینانە.'
+  },
+  'haj-abdul-rahim-al-feyli': {
+    name: 'حاجی عەبدولڕەحیم عەبدولکەریم فیلی',
+    subtitle: 'بازرگان و کەسایەتی خێرخواز و ناوداری بازاری شۆرجەی بەغدا و باوکی باڵیۆز لوقمان فیلی (١٩١٤–٢٠٠٤)',
+    field: 'کەسایەتییەیل بازرگانی و کۆمەڵایەتی',
+    birthplace: 'چەمکەرداو – پشتکوو – ئیلام (بەغدا: عەقدولئەکراد و قەمبەر عەلی)',
+    summary:
+      'حاجی عەبدولڕەحیم عەبدولکەریم حەیدەر فیلی (١٩١٤–٢٠٠٤) یەکێگ لە بازرگانە پیشەنگ و کەسایەتییە خێرخوازەیل کوردەیل فیلی لە بازاری شۆرجەی بەغدا بوو کە لە عەشیرەتی عەلی شێروان بوو و بە دەستپاکی و هاوکاری هەژاران ناسریا بوو.'
+  },
+  'khanaqin-mandali-badra': {
+    name: 'خانەقین و مەندەلی و بەدرە (شارە مێژووییەیل فیلی)',
+    subtitle: 'ناوچە و شارەیل دێرینی کوردەیل فیلی لە ڕۆژهەڵاتی عێراق بە درێژایی سنووری زاگرۆس',
+    field: 'شارەیل مێژوویی و جوگرافیا',
+    birthplace: 'دیالە و واست، عێراق',
+    summary:
+      'خانەقین لەسەر ڕووباری ئەڵوەند و مەندەلی و بەدرە کۆڵەکەیل سەرەکی مێژوو، زوان و کلتووری کوردەیل فیلی لە عێراقن و خاوەن باخەیل خورما، پردە مێژووییەیل و پێکەوەژیانی دێرینن.'
+  }
+};
+
 export interface LocalizedArticleView {
   name: string;
   subtitle: string;
@@ -998,12 +1065,19 @@ export interface LocalizedArticleView {
   portalLabel: string;
   hasEnglishBody: boolean;
   hasEnglishMeta: boolean;
+  hasSdhMeta: boolean;
 }
 
 export function getArticleEnglishTranslation(
   article: Pick<Article, 'id' | 'name'>
 ): ArticleEnglishTranslation | undefined {
   return ARTICLE_ENGLISH_TRANSLATIONS[article.id];
+}
+
+export function getArticleSdhTranslation(
+  article: Pick<Article, 'id' | 'name'>
+): ArticleEnglishTranslation | undefined {
+  return ARTICLE_SDH_TRANSLATIONS[article.id];
 }
 
 export function getLocalizedArticle(
@@ -1021,7 +1095,35 @@ export function getLocalizedArticle(
       historicalEra: article.historicalEra ?? '',
       portalLabel: article.portal,
       hasEnglishBody: false,
-      hasEnglishMeta: false
+      hasEnglishMeta: false,
+      hasSdhMeta: false
+    };
+  }
+
+  if (lang === 'sdh') {
+    const tr = getArticleSdhTranslation(article);
+    const translatedSections: ArticleSection[] = tr?.sections
+      ? tr.sections.map((s, idx) => ({
+          id: s.id || article.sections[idx]?.id || `sec-sdh-${idx + 1}`,
+          title: s.title,
+          content: s.content
+        }))
+      : article.sections;
+
+    return {
+      name: tr?.name ?? article.name,
+      subtitle: tr?.subtitle ?? article.subtitle,
+      field: tr?.field ?? article.field,
+      birthplace: tr?.birthplace ?? article.birthplace,
+      summary: tr?.summary ?? article.summary,
+      sections: translatedSections,
+      historicalEra: article.historicalEra
+        ? translateHistoricalEra(article.historicalEra, 'sdh')
+        : '',
+      portalLabel: translatePortalLabel(article.portal, 'sdh'),
+      hasEnglishBody: false,
+      hasEnglishMeta: false,
+      hasSdhMeta: Boolean(tr)
     };
   }
 
@@ -1046,15 +1148,20 @@ export function getLocalizedArticle(
       : '',
     portalLabel: translatePortalLabel(article.portal, 'en'),
     hasEnglishBody: Boolean(tr?.sections && tr.sections.length > 0),
-    hasEnglishMeta: Boolean(tr)
+    hasEnglishMeta: Boolean(tr),
+    hasSdhMeta: false
   };
 }
 
 export function getEnglishSearchHaystack(article: Pick<Article, 'id' | 'name' | 'portal' | 'historicalEra'>): string {
   const tr = ARTICLE_ENGLISH_TRANSLATIONS[article.id];
+  const sdh = ARTICLE_SDH_TRANSLATIONS[article.id];
   const portalEn = translatePortalLabel(article.portal, 'en');
+  const portalSdh = translatePortalLabel(article.portal, 'sdh');
   const eraEn = article.historicalEra ? translateHistoricalEra(article.historicalEra, 'en') : '';
-  if (!tr) return `${portalEn} ${eraEn}`;
+  const eraSdh = article.historicalEra ? translateHistoricalEra(article.historicalEra, 'sdh') : '';
+  const sdhPart = sdh ? `${sdh.name} ${sdh.subtitle} ${sdh.summary}` : '';
+  if (!tr) return `${portalEn} ${eraEn} ${portalSdh} ${eraSdh} ${sdhPart}`.trim();
   const sectionText = (tr.sections ?? []).map((s) => `${s.title} ${s.content}`).join(' ');
-  return `${tr.name} ${tr.subtitle} ${tr.field ?? ''} ${tr.birthplace ?? ''} ${tr.summary} ${sectionText} ${portalEn} ${eraEn}`;
+  return `${tr.name} ${tr.subtitle} ${tr.field ?? ''} ${tr.birthplace ?? ''} ${tr.summary} ${sectionText} ${portalEn} ${eraEn} ${portalSdh} ${eraSdh} ${sdhPart}`.trim();
 }

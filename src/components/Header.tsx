@@ -2,6 +2,8 @@ import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from '
 import {
   Bookmark,
   BookOpen,
+  Check,
+  ChevronDown,
   FilePlus2,
   Globe,
   History,
@@ -17,9 +19,9 @@ import {
   User,
   X
 } from 'lucide-react';
-import { useLanguage } from '../i18n/LanguageContext';
+import { SUPPORTED_LANGUAGES, useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedArticle } from '../i18n/articleTranslations';
-import { getSiteBrand } from '../i18n/translations';
+import { getSiteBrand, t3 } from '../i18n/translations';
 import { Article, SystemSettings, WikiPortal } from '../types/encyclopedia';
 import { getHomePath, shouldHandleClientNavigation } from '../utils/routes';
 import { stripWikitext } from './CitationText';
@@ -91,21 +93,28 @@ export function Header({
   onOpenContributions,
   onOpenAdmin
 }: HeaderProps) {
-  const { lang, isEn, isRtl, toggleLang } = useLanguage();
+  const { lang, isEn, isRtl, setLang } = useLanguage();
   const brand = getSiteBrand(lang, settings.siteName, settings.siteSubtitle);
-  const searchPlaceholder = isEn
-    ? 'Search biographies, cities, tribes, or documents...'
-    : 'ابحث في الشخصيات، المدن، العشائر، أو الوثائق...';
+  const currentLangMeta =
+    SUPPORTED_LANGUAGES.find((item) => item.code === lang) ?? SUPPORTED_LANGUAGES[0];
+  const searchPlaceholder = t3(
+    lang,
+    'ابحث في الشخصيات، المدن، العشائر، أو الوثائق...',
+    'لە کەسایەتییەیل، شارەیل، عەشیرەتەیل یا بەڵگەنامەیل بگەڕیە...',
+    'Search biographies, cities, tribes, or documents...'
+  );
 
   const [query, setQuery] = useState('');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const [isMobileSearchOpen, setIsMobileSearchOpen] = useState(false);
+  const [isLangMenuOpen, setIsLangMenuOpen] = useState(false);
   const [isBookmarksOpen, setIsBookmarksOpen] = useState(false);
   const [isAccountOpen, setIsAccountOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const desktopSearchRef = useRef<HTMLDivElement>(null);
   const mobileSearchRef = useRef<HTMLDivElement>(null);
   const mobileInputRef = useRef<HTMLInputElement>(null);
+  const langMenuRef = useRef<HTMLDivElement>(null);
   const bookmarksRef = useRef<HTMLDivElement>(null);
   const accountRef = useRef<HTMLDivElement>(null);
 
@@ -189,6 +198,9 @@ export function Header({
       const insideMobile = mobileSearchRef.current?.contains(target);
       if (!insideDesktop && !insideMobile) {
         setIsDropdownOpen(false);
+      }
+      if (!langMenuRef.current?.contains(target)) {
+        setIsLangMenuOpen(false);
       }
       if (!bookmarksRef.current?.contains(target)) {
         setIsBookmarksOpen(false);
@@ -303,9 +315,13 @@ export function Header({
           </div>
         ) : (
           <div className="px-4 py-3 text-xs text-[#54595d]">
-            {isEn ? (
+            {lang === 'en' ? (
               <>
                 No matching entries for <strong className="text-[#202122]">"{trimmedQuery}"</strong>.
+              </>
+            ) : lang === 'sdh' ? (
+              <>
+                هیچ وتارێگ وە ناو <strong className="text-[#202122]">«{trimmedQuery}»</strong> نەدۆزیایەو.
               </>
             ) : (
               <>
@@ -328,7 +344,12 @@ export function Header({
             >
               <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
               <span>
-                {isEn ? `All results for "${trimmedQuery}"` : `عرض كافة النتائج لـ «${trimmedQuery}»`}
+                {t3(
+                  lang,
+                  `عرض كافة النتائج لـ «${trimmedQuery}»`,
+                  `پیشاندان گشت ئەنجامەیل «${trimmedQuery}»`,
+                  `All results for "${trimmedQuery}"`
+                )}
               </span>
             </button>
           )}
@@ -340,7 +361,14 @@ export function Header({
               className="text-xs font-semibold text-[#14866d] hover:underline inline-flex items-center gap-1 cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{isEn ? `Create "${trimmedQuery}"` : `أنشئ «${trimmedQuery}»`}</span>
+              <span>
+                {t3(
+                  lang,
+                  `أنشئ «${trimmedQuery}»`,
+                  `وتار «${trimmedQuery}» بنویس`,
+                  `Create "${trimmedQuery}"`
+                )}
+              </span>
             </button>
           )}
         </div>
@@ -480,17 +508,69 @@ export function Header({
             )}
           </button>
 
-          {/* Language Switch */}
-          <button
-            type="button"
-            onClick={toggleLang}
-            title={isEn ? 'Switch to Arabic' : 'التبديل إلى اللغة الإنجليزية'}
-            aria-label={isEn ? 'Switch to Arabic' : 'التبديل إلى اللغة الإنجليزية'}
-            className="inline-flex items-center justify-center gap-1 h-9 px-2.5 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <Globe className="w-3.5 h-3.5 text-[#3366cc] shrink-0" aria-hidden="true" />
-            <span>{isEn ? 'عربي' : 'EN'}</span>
-          </button>
+          {/* Language Selector Menu (Arabic / Southern Kurdish / English) */}
+          <div ref={langMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => {
+                setIsLangMenuOpen((v) => !v);
+                setIsBookmarksOpen(false);
+                setIsAccountOpen(false);
+              }}
+              aria-expanded={isLangMenuOpen}
+              aria-haspopup="menu"
+              title={t3(lang, 'اختيار لغة الموسوعة', 'هەڵبژاردنی زمان موسوعە', 'Choose encyclopedia language')}
+              aria-label={t3(lang, 'اختيار لغة الموسوعة', 'هەڵبژاردنی زمان موسوعە', 'Choose encyclopedia language')}
+              className="inline-flex items-center justify-center gap-1 h-9 px-2.5 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Globe className="w-3.5 h-3.5 text-[#3366cc] shrink-0" aria-hidden="true" />
+              <span>{currentLangMeta.shortLabel}</span>
+              <ChevronDown className="w-3 h-3 text-[#72777d] shrink-0" aria-hidden="true" />
+            </button>
+
+            {isLangMenuOpen && (
+              <div
+                role="menu"
+                aria-label={t3(lang, 'لغات الموسوعة', 'زمانەیل موسوعە', 'Encyclopedia languages')}
+                className="absolute end-0 mt-1.5 w-52 bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 rounded-xs shadow-lg z-50 overflow-hidden py-1"
+              >
+                <div className="px-3 py-1.5 text-[10.5px] font-bold text-[#72777d] dark:text-slate-400 border-b border-[#eaecf0] dark:border-slate-800">
+                  {t3(lang, 'لغة العرض', 'زمان پیشاندان', 'Display Language')}
+                </div>
+                {SUPPORTED_LANGUAGES.map((option) => {
+                  const isActive = option.code === lang;
+                  return (
+                    <button
+                      key={option.code}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={isActive}
+                      onClick={() => {
+                        setLang(option.code);
+                        setIsLangMenuOpen(false);
+                      }}
+                      className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-xs transition cursor-pointer ${
+                        isActive
+                          ? 'bg-[#eaf3ff] dark:bg-slate-800 text-[#2a4b8d] dark:text-sky-300 font-bold'
+                          : 'text-[#202122] dark:text-slate-100 hover:bg-[#f8f9fa] dark:hover:bg-slate-800/70'
+                      }`}
+                    >
+                      <span dir={option.dir} className="truncate">
+                        {option.nativeLabel}
+                      </span>
+                      {isActive ? (
+                        <Check className="w-3.5 h-3.5 text-[#3366cc] shrink-0" aria-hidden="true" />
+                      ) : (
+                        <span className="text-[10px] font-mono-tabular text-[#72777d] uppercase shrink-0">
+                          {option.code}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {/* Dark Mode Toggle (Clean Icon Button) */}
           <button
@@ -499,21 +579,13 @@ export function Header({
             aria-pressed={isDarkMode}
             aria-label={
               isDarkMode
-                ? isEn
-                  ? 'Switch to light mode'
-                  : 'الوضع النهاري'
-                : isEn
-                  ? 'Switch to night mode'
-                  : 'الوضع الليلي'
+                ? t3(lang, 'الوضع النهاري', 'شێوازی ڕووژانە', 'Switch to light mode')
+                : t3(lang, 'الوضع الليلي', 'شێوازی شەوانە', 'Switch to night mode')
             }
             title={
               isDarkMode
-                ? isEn
-                  ? 'Switch to light mode'
-                  : 'الوضع النهاري'
-                : isEn
-                  ? 'Switch to night mode'
-                  : 'الوضع الليلي'
+                ? t3(lang, 'الوضع النهاري', 'شێوازی ڕووژانە', 'Switch to light mode')
+                : t3(lang, 'الوضع الليلي', 'شێوازی شەوانە', 'Switch to night mode')
             }
             className="inline-flex items-center justify-center w-9 h-9 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs transition cursor-pointer shrink-0"
           >
@@ -531,10 +603,11 @@ export function Header({
               onClick={() => {
                 setIsBookmarksOpen((v) => !v);
                 setIsAccountOpen(false);
+                setIsLangMenuOpen(false);
               }}
               aria-expanded={isBookmarksOpen}
-              aria-label={isEn ? 'Saved reading list' : 'المقالات المحفوظة للقراءة لاحقاً'}
-              title={isEn ? 'Saved reading list' : 'المقالات المحفوظة للقراءة لاحقاً'}
+              aria-label={t3(lang, 'المقالات المحفوظة للقراءة لاحقاً', 'وتارەیل هەڵگیریای ئەڕا خوەنستن', 'Saved reading list')}
+              title={t3(lang, 'المقالات المحفوظة للقراءة لاحقاً', 'وتارەیل هەڵگیریای ئەڕا خوەنستن', 'Saved reading list')}
               className="relative inline-flex items-center justify-center w-9 h-9 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs transition cursor-pointer shrink-0"
             >
               <Bookmark
@@ -555,7 +628,7 @@ export function Header({
                 <div className="px-3.5 py-2.5 bg-[#f8f9fa] dark:bg-slate-800/80 border-b border-[#eaecf0] dark:border-slate-700 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 text-xs font-bold text-[#202122] dark:text-slate-100">
                     <Bookmark className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
-                    <span>{isEn ? 'Reading List' : 'القراءة لاحقاً'}</span>
+                    <span>{t3(lang, 'القراءة لاحقاً', 'لیست خوەنستن', 'Reading List')}</span>
                     <span className="font-mono-tabular text-[11px] text-[#54595d] dark:text-slate-400">
                       ({bookmarkedArticles.length})
                     </span>
@@ -566,7 +639,7 @@ export function Header({
                       onClick={onClearBookmarks}
                       className="text-[11px] text-[#b32424] hover:underline font-medium cursor-pointer"
                     >
-                      {isEn ? 'Clear all' : 'مسح الكل'}
+                      {t3(lang, 'مسح الكل', 'سڕینەوەی گشتی', 'Clear all')}
                     </button>
                   )}
                 </div>
@@ -575,12 +648,15 @@ export function Header({
                   <div className="p-5 text-center space-y-1.5 text-xs text-[#54595d] dark:text-slate-400">
                     <Bookmark className="w-5 h-5 mx-auto text-[#a2a9b1]" aria-hidden="true" />
                     <p className="font-semibold text-[#202122] dark:text-slate-200">
-                      {isEn ? 'No saved articles yet' : 'لا توجد مقالات محفوظة بعد'}
+                      {t3(lang, 'لا توجد مقالات محفوظة بعد', 'هێشتا هیچ وتارێگ هەڵنەگیریایە', 'No saved articles yet')}
                     </p>
                     <p className="text-[11px] leading-relaxed">
-                      {isEn
-                        ? 'Tap "Save" inside any article to build your personal reading list.'
-                        : 'اضغط على زر «حفظ» داخل أي مقالة لتكوين قائمة قراءتك الخاصة.'}
+                      {t3(
+                        lang,
+                        'اضغط على زر «حفظ» داخل أي مقالة لتكوين قائمة قراءتك الخاصة.',
+                        'لە ناو هەر وتارێگ دوگمەی «هەڵگرتن» بگرە ئەڕا دروستکردنی لیست خوەنستن خوەد.',
+                        'Tap "Save" inside any article to build your personal reading list.'
+                      )}
                     </p>
                   </div>
                 ) : (
@@ -611,7 +687,7 @@ export function Header({
                             <button
                               type="button"
                               onClick={() => onRemoveBookmark(art.id)}
-                              aria-label={isEn ? 'Remove bookmark' : 'إزالة من المحفوظات'}
+                              aria-label={t3(lang, 'إزالة من المحفوظات', 'لابردن لە هەڵگیریایەیل', 'Remove bookmark')}
                               className="p-1 text-[#72777d] hover:text-[#b32424] cursor-pointer shrink-0"
                             >
                               <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -633,13 +709,13 @@ export function Header({
                 <button
                   type="button"
                   onClick={onSignIn}
-                  aria-label={isEn ? 'Sign in with Google' : 'تسجيل الدخول'}
-                  title={isEn ? 'Sign in with Google' : 'تسجيل الدخول بحساب Google'}
+                  aria-label={t3(lang, 'تسجيل الدخول', 'چوونە ژوورەوە', 'Sign in with Google')}
+                  title={t3(lang, 'تسجيل الدخول بحساب Google', 'چوونە ژوورەوە وە Google', 'Sign in with Google')}
                   className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <LogIn className="w-3.5 h-3.5 text-[#3366cc] shrink-0" aria-hidden="true" />
                   <span className="hidden lg:inline">
-                    {isEn ? 'Sign in' : 'تسجيل الدخول'}
+                    {t3(lang, 'تسجيل الدخول', 'چوونە ژوورەوە', 'Sign in')}
                   </span>
                 </button>
               ) : (
@@ -649,15 +725,16 @@ export function Header({
                     onClick={() => {
                       setIsAccountOpen((v) => !v);
                       setIsBookmarksOpen(false);
+                      setIsLangMenuOpen(false);
                     }}
                     aria-expanded={isAccountOpen}
-                    aria-label={isEn ? 'Account menu' : 'قائمة الحساب'}
-                    title={userDisplayName || userEmail || (isEn ? 'My Account' : 'حسابي')}
+                    aria-label={t3(lang, 'قائمة الحساب', 'لیستی هەژمار', 'Account menu')}
+                    title={userDisplayName || userEmail || t3(lang, 'حسابي', 'هەژمارەکەم', 'My Account')}
                     className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 bg-[#eaf3ff] hover:bg-[#dcebff] text-[#1d4ed8] border border-[#93b4f0] rounded-xs text-xs font-bold transition cursor-pointer whitespace-nowrap shrink-0"
                   >
                     <User className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                     <span className="hidden lg:inline max-w-[100px] truncate">
-                      {userDisplayName || (isEn ? 'Account' : 'حسابي')}
+                      {userDisplayName || t3(lang, 'حسابي', 'هەژمارەکەم', 'Account')}
                     </span>
                   </button>
 
@@ -665,7 +742,7 @@ export function Header({
                     <div className="absolute end-0 mt-1.5 w-60 bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 rounded-xs shadow-lg z-50 overflow-hidden text-xs">
                       <div className="px-3.5 py-2.5 bg-[#f8f9fa] dark:bg-slate-800/80 border-b border-[#eaecf0] dark:border-slate-700">
                         <div className="font-bold text-[#202122] dark:text-slate-100 truncate">
-                          {userDisplayName || (isEn ? 'Verified Contributor' : 'مساهم موثّق')}
+                          {userDisplayName || t3(lang, 'مساهم موثّق', 'بەشداربوی پشتڕاستکریای', 'Verified Contributor')}
                         </div>
                         {userEmail && (
                           <div className="text-[11px] text-[#54595d] dark:text-slate-400 truncate mt-0.5">
@@ -684,7 +761,7 @@ export function Header({
                             className="w-full px-3.5 py-2 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2 cursor-pointer"
                           >
                             <History className="w-3.5 h-3.5 text-[#3366cc]" aria-hidden="true" />
-                            <span>{isEn ? 'My Contributions' : 'مساهماتي'}</span>
+                            <span>{t3(lang, 'مساهماتي', 'بەشدارییەکانم', 'My Contributions')}</span>
                           </button>
                         )}
                         {isAdmin && onOpenAdmin && (
@@ -697,7 +774,7 @@ export function Header({
                             className="w-full px-3.5 py-2 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#14866d] font-semibold flex items-center gap-2 cursor-pointer"
                           >
                             <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>{isEn ? 'Admin Dashboard' : 'لوحة الإدارة'}</span>
+                            <span>{t3(lang, 'لوحة الإدارة', 'پانێڵی بەڕێوەبردن', 'Admin Dashboard')}</span>
                           </button>
                         )}
                         {onSignOut && (
@@ -710,7 +787,7 @@ export function Header({
                             className="w-full px-3.5 py-2 text-start hover:bg-red-50 dark:hover:bg-red-950/40 text-[#b32424] flex items-center gap-2 cursor-pointer border-t border-[#eaecf0] dark:border-slate-800 mt-1"
                           >
                             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>{isEn ? 'Sign out' : 'تسجيل الخروج'}</span>
+                            <span>{t3(lang, 'تسجيل الخروج', 'دەرچوون', 'Sign out')}</span>
                           </button>
                         )}
                       </div>
@@ -728,7 +805,7 @@ export function Header({
             className="hidden sm:inline-flex items-center gap-1.5 h-9 px-3 bg-[#3366cc] hover:bg-[#2a4b8d] text-white text-xs font-bold rounded-xs transition cursor-pointer whitespace-nowrap shrink-0"
           >
             <FilePlus2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span>{isEn ? 'New Article' : 'مقالة جديدة'}</span>
+            <span>{t3(lang, 'مقالة جديدة', 'وتارێگ نوو', 'New Article')}</span>
           </button>
         </div>
       </div>

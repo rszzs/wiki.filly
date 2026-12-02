@@ -1,5 +1,6 @@
 import { Compass, Home, Menu, Search } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { t3 } from '../i18n/translations';
 import { PublicPage } from './Header';
 
 interface MobileBottomNavProps {
@@ -19,33 +20,33 @@ export function MobileBottomNav({
   onOpenSearch,
   onToggleDrawer
 }: MobileBottomNavProps) {
-  const { isEn } = useLanguage();
+  const { lang } = useLanguage();
 
   const items = [
     {
       id: 'home',
-      label: isEn ? 'Home' : 'الرئيسية',
+      label: t3(lang, 'الرئيسية', 'سەرەکی', 'Home'),
       icon: Home,
       active: !isDrawerOpen && activePage === 'home',
       onClick: onNavigateHome
     },
     {
       id: 'directory',
-      label: isEn ? 'Portals' : 'البوابات',
+      label: t3(lang, 'البوابات', 'دەروازەیل', 'Portals'),
       icon: Compass,
       active: !isDrawerOpen && (activePage === 'directory' || activePage === 'article'),
       onClick: onOpenDirectory
     },
     {
       id: 'search',
-      label: isEn ? 'Search' : 'البحث',
+      label: t3(lang, 'البحث', 'گەڕیان', 'Search'),
       icon: Search,
       active: !isDrawerOpen && activePage === 'search',
       onClick: onOpenSearch
     },
     {
       id: 'menu',
-      label: isEn ? 'Menu' : 'القائمة',
+      label: t3(lang, 'القائمة', 'لیست', 'Menu'),
       icon: Menu,
       active: isDrawerOpen,
       onClick: onToggleDrawer
@@ -54,7 +55,7 @@ export function MobileBottomNav({
 
   return (
     <nav
-      aria-label={isEn ? 'Mobile navigation' : 'التنقل السريع للجوال'}
+      aria-label={t3(lang, 'التنقل السريع للجوال', 'ڕێنیشاندەری خێرای مۆبایل', 'Mobile navigation')}
       className="wiki-mobile-nav wiki-no-print lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-[#1c1f25]/95 backdrop-blur-md border-t border-[#eaecf0] dark:border-[#2e333d] pb-safe"
     >
       <div className="grid grid-cols-4 h-14 max-w-lg mx-auto">
