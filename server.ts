@@ -69,17 +69,27 @@ function escapeXml(value: string): string {
 }
 
 function resolveCanonicalOrigin(req: Request): string {
-  const configured = process.env.APP_URL?.trim();
-  if (configured && /^https?:\/\//i.test(configured)) {
-    return configured.replace(/\/+$/, '');
-  }
   const protoHeader = req.headers['x-forwarded-proto'];
   const proto =
     typeof protoHeader === 'string' && protoHeader.trim()
       ? protoHeader.split(',')[0].trim()
       : req.protocol || 'https';
-  const host = req.get('x-forwarded-host') || req.get('host') || `localhost:${PORT}`;
-  return `${proto}://${host}`.replace(/\/+$/, '');
+  const rawHost = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim();
+  const isLocalHost =
+    !rawHost ||
+    /^localhost(?::\d+)?$/i.test(rawHost) ||
+    /^127\.0\.0\.1(?::\d+)?$/i.test(rawHost) ||
+    /^0\.0\.0\.0(?::\d+)?$/i.test(rawHost);
+
+  if (!isLocalHost) {
+    return `${proto}://${rawHost}`.replace(/\/+$/, '');
+  }
+
+  const configured = process.env.APP_URL?.trim();
+  if (configured && /^https?:\/\//i.test(configured)) {
+    return configured.replace(/\/+$/, '');
+  }
+  return `${proto}://${rawHost || `localhost:${PORT}`}`.replace(/\/+$/, '');
 }
 
 interface SitemapArticleEntry {
@@ -643,26 +653,47 @@ function injectPreviewMetaIntoHtml(html: string, meta: PagePreviewMeta): string 
   );
 
   const ogImageMime = inferOgImageMimeType(meta.image);
-  if (/<meta\s+property="og:image:type"[\s\S]*?\/>/i.test(out)) {
-    out = out.replace(
-      /<meta\s+property="og:image:type"[\s\S]*?\/>/i,
-      `<meta property="og:image:type" content="${ogImageMime}" />`
-    );
-  }
-  const extraTags = [
-    `<link rel="canonical" href="${safeUrl}" />`,
-    `<meta property="og:url" content="${safeUrl}" />`,
-    !/<meta\s+property="og:image:type"[\s\S]*?\/>/i.test(out)
-      ? `<meta property="og:image:type" content="${ogImageMime}" />`
-      : '',
-    meta.image.startsWith('https://')
-      ? `<meta property="og:image:secure_url" content="${safeImg}" />`
-      : ''
-  ]
-    .filter(Boolean)
-    .join('\n    ');
+  const replaceOrCollect = (
+    regex: RegExp,
+    replacement: string,
+    missingList: string[]
+  ): void => {
+    if (regex.test(out)) {
+      out = out.replace(regex, replacement);
+    } else if (replacement) {
+      missingList.push(replacement);
+    }
+  };
 
-  out = out.replace(/<\/head>/i, `    ${extraTags}\n  </head>`);
+  const extraTags: string[] = [];
+  replaceOrCollect(
+    /<link\s+rel="canonical"[\s\S]*?\/>/i,
+    `<link rel="canonical" href="${safeUrl}" />`,
+    extraTags
+  );
+  replaceOrCollect(
+    /<meta\s+property="og:url"[\s\S]*?\/>/i,
+    `<meta property="og:url" content="${safeUrl}" />`,
+    extraTags
+  );
+  replaceOrCollect(
+    /<meta\s+property="og:image:type"[\s\S]*?\/>/i,
+    `<meta property="og:image:type" content="${ogImageMime}" />`,
+    extraTags
+  );
+  if (meta.image.startsWith('https://')) {
+    replaceOrCollect(
+      /<meta\s+property="og:image:secure_url"[\s\S]*?\/>/i,
+      `<meta property="og:image:secure_url" content="${safeImg}" />`,
+      extraTags
+    );
+  } else {
+    out = out.replace(/\s*<meta\s+property="og:image:secure_url"[\s\S]*?\/>/i, '');
+  }
+
+  if (extraTags.length > 0) {
+    out = out.replace(/<\/head>/i, `    ${extraTags.join('\n    ')}\n  </head>`);
+  }
   return out;
 }
 

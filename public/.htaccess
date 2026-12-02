@@ -3,6 +3,14 @@
   RewriteEngine On
   RewriteBase /
 
+  # Allow direct access to the OpenGraph preview renderer
+  RewriteRule ^og-preview\.php$ - [L]
+
+  # Serve dynamic per-article & per-portal OpenGraph Link Previews to social media & messaging bots
+  RewriteCond %{REQUEST_URI} !\.(?:js|css|png|jpe?g|gif|svg|ico|webp|woff2?|json|xml|txt|webmanifest|map)$ [NC]
+  RewriteCond %{HTTP_USER_AGENT} (WhatsApp|TelegramBot|facebookexternalhit|Facebot|Twitterbot|LinkedInBot|Discordbot|Slackbot|Viber|Snapchat|Applebot|Pinterest|SkypeUriPreview|Embedly|Iframely|vkShare|Line|Googlebot|bingbot) [NC]
+  RewriteRule ^ /og-preview.php [L]
+
   # Allow existing files and directories to be served directly
   RewriteRule ^index\.html$ - [L]
   RewriteCond %{REQUEST_FILENAME} !-f
@@ -14,7 +22,6 @@
 <IfModule mod_headers.c>
   Header set X-Content-Type-Options "nosniff"
   Header set Referrer-Policy "strict-origin-when-cross-origin"
-
   <FilesMatch "^(index\.html|sw\.js|registerSW\.js|manifest\.webmanifest)$">
     Header set Cache-Control "no-cache, no-store, must-revalidate"
   </FilesMatch>

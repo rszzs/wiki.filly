@@ -24,8 +24,7 @@ import {
 import {
   Article,
   SystemSettings,
-  WIKI_PORTALS,
-  WikiPortal
+  WIKI_PORTALS
 } from '../types/encyclopedia';
 import {
   DEFAULT_SOCIAL_PREVIEW_IMAGE,
@@ -59,7 +58,6 @@ interface CardPosition {
   left: number;
   width: number;
   placement: 'above' | 'below';
-  arrowLeft: number;
 }
 
 interface ExternalPreviewApiResponse {
@@ -72,10 +70,10 @@ interface ExternalPreviewApiResponse {
   favicon: string;
 }
 
-const CARD_WIDTH = 340;
+const CARD_WIDTH = 336;
 const VIEWPORT_MARGIN = 12;
-const GAP = 10;
-const ESTIMATED_HEIGHT = 270;
+const GAP = 12;
+const ESTIMATED_HEIGHT = 275;
 
 const externalPreviewClientCache = new Map<string, ExternalPreviewApiResponse>();
 
@@ -105,6 +103,10 @@ function getSafeDisplayPath(url: URL, isExternal: boolean): string {
   return combined.length > 52 ? `${combined.slice(0, 51)}…` : combined;
 }
 
+function getElementPreviewHref(el: HTMLElement): string {
+  return (el.getAttribute('data-preview-href') || el.getAttribute('href') || '').trim();
+}
+
 export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps) {
   const { lang, isEn, dir } = useLanguage();
   const FlowArrow = isEn ? ArrowRight : ArrowLeft;
@@ -114,9 +116,12 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
   const [position, setPosition] = useState<CardPosition | null>(null);
   const [imageFailed, setImageFailed] = useState(false);
 
-  const activeAnchorRef = useRef<HTMLAnchorElement | null>(null);
+  const activeTargetRef = useRef<HTMLElement | null>(null);
+  const pendingTargetRef = useRef<HTMLElement | null>(null);
   const activeCardRef = useRef<PreviewCardData | null>(null);
   activeCardRef.current = activeCard;
+
+  const pointerPosRef = useRef<{ x: number; y: number } | null>(null);
   const openTimerRef = useRef<number | null>(null);
   const closeTimerRef = useRef<number | null>(null);
   const fetchAbortRef = useRef<AbortController | null>(null);
@@ -130,66 +135,95 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
   const brandRef = useRef(brand);
   brandRef.current = brand;
 
-  const clearTimers = useCallback(() => {
+  const clearOpenTimer = useCallback(() => {
     if (openTimerRef.current !== null) {
       window.clearTimeout(openTimerRef.current);
       openTimerRef.current = null;
     }
+    pendingTargetRef.current = null;
+  }, []);
+
+  const clearCloseTimer = useCallback(() => {
     if (closeTimerRef.current !== null) {
       window.clearTimeout(closeTimerRef.current);
       closeTimerRef.current = null;
     }
   }, []);
 
+  const clearAllTimers = useCallback(() => {
+    clearOpenTimer();
+    clearCloseTimer();
+  }, [clearOpenTimer, clearCloseTimer]);
+
   const hideImmediately = useCallback(() => {
-    clearTimers();
+    clearAllTimers();
     if (fetchAbortRef.current) {
       fetchAbortRef.current.abort();
       fetchAbortRef.current = null;
     }
-    activeAnchorRef.current = null;
+    activeTargetRef.current = null;
     setActiveCard(null);
     setPosition(null);
-  }, [clearTimers]);
+  }, [clearAllTimers]);
 
   const scheduleClose = useCallback(() => {
-    clearTimers();
+    clearOpenTimer();
+    clearCloseTimer();
     closeTimerRef.current = window.setTimeout(() => {
       hideImmediately();
-    }, 170);
-  }, [clearTimers, hideImmediately]);
+    }, 180);
+  }, [clearOpenTimer, clearCloseTimer, hideImmediately]);
 
-  const computeCardPosition = useCallback((anchor: HTMLAnchorElement): CardPosition | null => {
-    const rect = anchor.getBoundingClientRect();
-    if (rect.width === 0 && rect.height === 0) return null;
+  const computeCardPosition = useCallback(
+    (targetEl: HTMLElement, pointer?: { x: number; y: number } | null): CardPosition | null => {
+      const rect = targetEl.getBoundingClientRect();
+      if (rect.width === 0 && rect.height === 0) return null;
 
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const width = Math.min(CARD_WIDTH, vw - VIEWPORT_MARGIN * 2);
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const width = Math.min(CARD_WIDTH, vw - VIEWPORT_MARGIN * 2);
 
-    const anchorCenterX = rect.left + rect.width / 2;
-    let left = anchorCenterX - width / 2;
-    left = Math.max(VIEWPORT_MARGIN, Math.min(left, vw - width - VIEWPORT_MARGIN));
-    const arrowLeft = Math.max(20, Math.min(width - 20, anchorCenterX - left));
+      // For tall/large card links, anchor near the mouse pointer so the card never hides behind edges or covers the cursor
+      const isLargeBlock = rect.height > 110 || rect.width > vw * 0.55;
+      const refX = isLargeBlock && pointer ? pointer.x : rect.left + rect.width / 2;
+      const refTop = isLargeBlock && pointer ? pointer.y - 14 : rect.top;
+      const refBottom = isLargeBlock && pointer ? pointer.y + 18 : rect.bottom;
 
-    const spaceAbove = rect.top;
-    const spaceBelow = vh - rect.bottom;
-    const placement: 'above' | 'below' =
-      spaceAbove >= ESTIMATED_HEIGHT || spaceAbove > spaceBelow ? 'above' : 'below';
+      let left = refX - width / 2;
+      left = Math.max(VIEWPORT_MARGIN, Math.min(left, vw - width - VIEWPORT_MARGIN));
 
-    const top = placement === 'above' ? Math.max(VIEWPORT_MARGIN + 220, rect.top - GAP) : rect.bottom + GAP;
+      const spaceAbove = refTop - VIEWPORT_MARGIN;
+      const spaceBelow = vh - refBottom - VIEWPORT_MARGIN;
 
-    return {
-      top,
-      left,
-      width,
-      placement,
-      arrowLeft
-    };
-  }, []);
+      if (spaceAbove >= ESTIMATED_HEIGHT || spaceAbove > spaceBelow) {
+        const clampedBottomAnchor = Math.max(
+          VIEWPORT_MARGIN + ESTIMATED_HEIGHT,
+          Math.min(refTop - GAP, vh - VIEWPORT_MARGIN)
+        );
+        return {
+          top: clampedBottomAnchor,
+          left,
+          width,
+          placement: 'above'
+        };
+      }
+
+      const clampedTopAnchor = Math.max(
+        VIEWPORT_MARGIN,
+        Math.min(refBottom + GAP, vh - ESTIMATED_HEIGHT - VIEWPORT_MARGIN)
+      );
+      return {
+        top: clampedTopAnchor,
+        left,
+        width,
+        placement: 'below'
+      };
+    },
+    []
+  );
 
   const resolveInternalPreview = useCallback(
-    (url: URL, anchor: HTMLAnchorElement): PreviewCardData | null => {
+    (url: URL, targetEl: HTMLElement): PreviewCardData | null => {
       const currentLang = langRef.current;
       const currentBrand = brandRef.current;
       const allArticles = articlesRef.current;
@@ -464,7 +498,7 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
         };
       }
 
-      const fallbackText = anchor.textContent?.trim();
+      const fallbackText = targetEl.textContent?.trim();
       if (!fallbackText) return null;
 
       return {
@@ -480,9 +514,10 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
     []
   );
 
-  const openForAnchor = useCallback(
-    (anchor: HTMLAnchorElement) => {
-      const rawHref = anchor.getAttribute('href')?.trim() || '';
+  const openForTarget = useCallback(
+    (targetEl: HTMLElement) => {
+      pendingTargetRef.current = null;
+      const rawHref = getElementPreviewHref(targetEl);
       if (
         !rawHref ||
         rawHref.startsWith('#') ||
@@ -501,31 +536,31 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
       }
       if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') return;
 
-      const coords = computeCardPosition(anchor);
+      const coords = computeCardPosition(targetEl, pointerPosRef.current);
       if (!coords) return;
 
       const isExternal = parsedUrl.origin !== window.location.origin;
 
       if (!isExternal) {
-        const internalData = resolveInternalPreview(parsedUrl, anchor);
+        const internalData = resolveInternalPreview(parsedUrl, targetEl);
         if (!internalData) return;
-        activeAnchorRef.current = anchor;
+        activeTargetRef.current = targetEl;
         setImageFailed(false);
         setPosition(coords);
         setActiveCard(internalData);
         return;
       }
 
-      // External URL: show immediately and hydrate with live OpenGraph/meta from /api/link-preview
+      // External URL: display immediately and enrich with live title, description, and thumbnail from /api/link-preview
       const cleanUrl = parsedUrl.toString();
       const hostname = parsedUrl.hostname.replace(/^www\./, '');
-      const contextFallback = anchor.getAttribute('data-preview-context')?.trim() || '';
-      const anchorText = anchor.textContent?.trim() || hostname;
+      const contextFallback = targetEl.getAttribute('data-preview-context')?.trim() || '';
+      const anchorText = targetEl.textContent?.trim() || hostname;
       const displayUrl = getSafeDisplayPath(parsedUrl, true);
 
       const cached = externalPreviewClientCache.get(cleanUrl);
       if (cached) {
-        activeAnchorRef.current = anchor;
+        activeTargetRef.current = targetEl;
         setImageFailed(false);
         setPosition(coords);
         setActiveCard({
@@ -543,7 +578,7 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
         return;
       }
 
-      activeAnchorRef.current = anchor;
+      activeTargetRef.current = targetEl;
       setImageFailed(false);
       setPosition(coords);
       setActiveCard({
@@ -576,7 +611,7 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
       })
         .then((res) => (res.ok ? res.json() : null))
         .then((data: ExternalPreviewApiResponse | null) => {
-          if (controller.signal.aborted || activeAnchorRef.current !== anchor) return;
+          if (controller.signal.aborted || activeTargetRef.current !== targetEl) return;
           if (!data) {
             setActiveCard((prev) =>
               prev ? { ...prev, isLoading: false, description: contextFallback || cleanUrl } : null
@@ -599,7 +634,7 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
           });
         })
         .catch(() => {
-          if (controller.signal.aborted || activeAnchorRef.current !== anchor) return;
+          if (controller.signal.aborted || activeTargetRef.current !== targetEl) return;
           setActiveCard((prev) =>
             prev ? { ...prev, isLoading: false, description: contextFallback || cleanUrl } : null
           );
@@ -609,69 +644,91 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
   );
 
   useEffect(() => {
-    const findEligibleAnchor = (target: EventTarget | null): HTMLAnchorElement | null => {
+    const findEligibleTarget = (target: EventTarget | null): HTMLElement | null => {
       if (!(target instanceof Element)) return null;
       if (target.closest('[data-global-link-preview-card="true"]')) return null;
-      const anchor = target.closest('a[href]') as HTMLAnchorElement | null;
-      if (!anchor) return null;
+      const el = target.closest('a[href], [data-preview-href]') as HTMLElement | null;
+      if (!el) return null;
       if (
-        anchor.hasAttribute('data-wiki-preview') ||
-        anchor.hasAttribute('data-no-link-preview') ||
-        anchor.closest('[data-no-link-preview="true"]')
+        el.hasAttribute('data-wiki-preview') ||
+        el.hasAttribute('data-no-link-preview') ||
+        el.closest('[data-no-link-preview="true"]')
       ) {
         return null;
       }
-      return anchor;
+      return el;
+    };
+
+    const handlePointerMove = (e: MouseEvent) => {
+      pointerPosRef.current = { x: e.clientX, y: e.clientY };
     };
 
     const handleMouseOver = (e: MouseEvent) => {
+      pointerPosRef.current = { x: e.clientX, y: e.clientY };
+
       const targetEl = e.target instanceof Element ? e.target : null;
       if (targetEl?.closest('[data-global-link-preview-card="true"]')) {
-        clearTimers();
+        clearCloseTimer();
         return;
       }
 
-      const anchor = findEligibleAnchor(e.target);
-      if (!anchor) return;
-      if (anchor === activeAnchorRef.current && activeCardRef.current) {
-        clearTimers();
+      const candidate = findEligibleTarget(e.target);
+      if (!candidate) return;
+
+      // Already open for this exact link -> keep open
+      if (candidate === activeTargetRef.current && activeCardRef.current) {
+        clearCloseTimer();
         return;
       }
 
-      clearTimers();
+      // Already counting down to open this exact link -> DO NOT reset timer on child hover!
+      if (candidate === pendingTargetRef.current && openTimerRef.current !== null) {
+        clearCloseTimer();
+        return;
+      }
+
+      clearAllTimers();
+      pendingTargetRef.current = candidate;
       openTimerRef.current = window.setTimeout(() => {
-        openForAnchor(anchor);
-      }, 220);
+        openForTarget(candidate);
+      }, 110);
     };
 
     const handleMouseOut = (e: MouseEvent) => {
-      const leavingAnchor = findEligibleAnchor(e.target);
+      const leavingTarget = findEligibleTarget(e.target);
       const leavingCard =
         e.target instanceof Element &&
         Boolean(e.target.closest('[data-global-link-preview-card="true"]'));
 
-      if (!leavingAnchor && !leavingCard) return;
+      if (!leavingTarget && !leavingCard) return;
 
       const related = e.relatedTarget instanceof Element ? e.relatedTarget : null;
       if (related) {
         if (related.closest('[data-global-link-preview-card="true"]')) return;
-        if (leavingAnchor && leavingAnchor.contains(related)) return;
+        if (leavingTarget && leavingTarget.contains(related)) return;
+      }
+
+      if (leavingTarget && leavingTarget === pendingTargetRef.current) {
+        clearOpenTimer();
       }
       scheduleClose();
     };
 
     const handleFocusIn = (e: FocusEvent) => {
-      const anchor = findEligibleAnchor(e.target);
-      if (!anchor) return;
-      clearTimers();
+      const candidate = findEligibleTarget(e.target);
+      if (!candidate) return;
+      if (candidate === activeTargetRef.current && activeCardRef.current) return;
+      pointerPosRef.current = null;
+      clearAllTimers();
+      pendingTargetRef.current = candidate;
       openTimerRef.current = window.setTimeout(() => {
-        openForAnchor(anchor);
-      }, 280);
+        openForTarget(candidate);
+      }, 180);
     };
 
     const handleFocusOut = (e: FocusEvent) => {
-      const leavingAnchor = findEligibleAnchor(e.target);
-      if (!leavingAnchor) return;
+      const leavingTarget = findEligibleTarget(e.target);
+      if (!leavingTarget) return;
       const related = e.relatedTarget instanceof Element ? e.relatedTarget : null;
       if (related?.closest('[data-global-link-preview-card="true"]')) return;
       scheduleClose();
@@ -687,31 +744,35 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
       if (e.key === 'Escape') hideImmediately();
     };
 
-    const handleScrollOrResize = () => {
-      hideImmediately();
+    const handleWindowScroll = () => {
+      if (activeCardRef.current || pendingTargetRef.current) {
+        hideImmediately();
+      }
     };
 
+    document.addEventListener('mousemove', handlePointerMove, { passive: true });
     document.addEventListener('mouseover', handleMouseOver);
     document.addEventListener('mouseout', handleMouseOut);
     document.addEventListener('focusin', handleFocusIn);
     document.addEventListener('focusout', handleFocusOut);
     document.addEventListener('click', handleClick, true);
     window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('scroll', handleScrollOrResize, true);
-    window.addEventListener('resize', handleScrollOrResize);
+    window.addEventListener('scroll', handleWindowScroll, { passive: true });
+    window.addEventListener('resize', handleWindowScroll);
 
     return () => {
-      clearTimers();
+      clearAllTimers();
+      document.removeEventListener('mousemove', handlePointerMove);
       document.removeEventListener('mouseover', handleMouseOver);
       document.removeEventListener('mouseout', handleMouseOut);
       document.removeEventListener('focusin', handleFocusIn);
       document.removeEventListener('focusout', handleFocusOut);
       document.removeEventListener('click', handleClick, true);
       window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('scroll', handleScrollOrResize, true);
-      window.removeEventListener('resize', handleScrollOrResize);
+      window.removeEventListener('scroll', handleWindowScroll);
+      window.removeEventListener('resize', handleWindowScroll);
     };
-  }, [clearTimers, hideImmediately, openForAnchor, scheduleClose]);
+  }, [clearAllTimers, clearCloseTimer, clearOpenTimer, hideImmediately, openForTarget, scheduleClose]);
 
   if (!activeCard || !position || typeof document === 'undefined') {
     return null;
@@ -729,7 +790,7 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
       role="tooltip"
       dir={dir}
       data-global-link-preview-card="true"
-      onMouseEnter={clearTimers}
+      onMouseEnter={clearCloseTimer}
       onMouseLeave={scheduleClose}
       style={{
         position: 'fixed',
@@ -737,9 +798,9 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
         left: `${position.left}px`,
         width: `${position.width}px`,
         transform: position.placement === 'above' ? 'translateY(-100%)' : 'none',
-        zIndex: 75
+        zIndex: 9999
       }}
-      className="bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 rounded-sm shadow-2xl overflow-hidden text-start pointer-events-auto"
+      className="wiki-preview-card bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 rounded-sm shadow-2xl overflow-hidden text-start pointer-events-auto"
     >
       {/* Thumbnail Preview Header */}
       {effectiveThumb ? (
@@ -825,7 +886,7 @@ export function GlobalLinkPreview({ articles, settings }: GlobalLinkPreviewProps
       </div>
 
       {/* Footer: URL & Preview label */}
-      <div className="px-3.5 py-2 bg-[#f8f9fa] dark:bg-slate-800/80 border-t border-[#eaecf0] dark:border-slate-700 flex items-center justify-between gap-2 text-[10.5px]">
+      <div className="wiki-preview-footer px-3.5 py-2 bg-[#f8f9fa] dark:bg-slate-800/80 border-t border-[#eaecf0] dark:border-slate-700 flex items-center justify-between gap-2 text-[10.5px]">
         <span
           dir="ltr"
           className="font-mono-tabular text-[#54595d] dark:text-slate-400 truncate max-w-[68%]"

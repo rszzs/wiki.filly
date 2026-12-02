@@ -32,6 +32,7 @@ import {
   smartSearchArticles,
   suggestSimilarArticles
 } from '../utils/smartSearch';
+import { getArticlePath } from '../utils/routes';
 
 function getArticleTypeLabel(type: ArticleType, isEn: boolean): string {
   if (type === 'person') return isEn ? 'Personality / Biography' : 'شخصية وعلم';
@@ -268,6 +269,7 @@ export const AdvancedSearchView: React.FC<AdvancedSearchViewProps> = ({
                 <button
                   key={item.article.id}
                   type="button"
+                  data-preview-href={getArticlePath(item.article.id)}
                   onClick={() => onSelectArticle(item.article.id)}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded border border-[#C8CCD1] dark:border-slate-700 bg-white dark:bg-slate-950 hover:border-[#3366CC] hover:bg-[#EAF3FF] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 transition-colors cursor-pointer"
                 >
@@ -454,6 +456,7 @@ export const AdvancedSearchView: React.FC<AdvancedSearchViewProps> = ({
                 >
                   <button
                     type="button"
+                    data-preview-href={getArticlePath(item.article.id)}
                     onClick={() => onSelectArticle(item.article.id)}
                     className="min-w-0 flex-1 text-start cursor-pointer group"
                   >
@@ -537,6 +540,7 @@ export const AdvancedSearchView: React.FC<AdvancedSearchViewProps> = ({
                 <button
                   key={article.id}
                   type="button"
+                  data-preview-href={getArticlePath(article.id)}
                   onClick={() => onSelectArticle(article.id)}
                   className="w-full text-start p-4 sm:p-5 hover:bg-[#F8F9FA] dark:hover:bg-slate-800/60 transition-colors flex items-start gap-4 cursor-pointer"
                 >

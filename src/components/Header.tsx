@@ -25,7 +25,7 @@ import { SUPPORTED_LANGUAGES, useLanguage } from '../i18n/LanguageContext';
 import { getLocalizedArticle } from '../i18n/articleTranslations';
 import { getSiteBrand, t3 } from '../i18n/translations';
 import { Article, SystemSettings, WikiPortal } from '../types/encyclopedia';
-import { getHomePath, shouldHandleClientNavigation } from '../utils/routes';
+import { getArticlePath, getHomePath, shouldHandleClientNavigation } from '../utils/routes';
 import { stripWikitext } from './CitationText';
 import { PortraitMedallion } from './PortraitMedallion';
 
@@ -292,6 +292,7 @@ export function Header({
                   type="button"
                   role="option"
                   aria-selected={isActive}
+                  data-preview-href={getArticlePath(article.id)}
                   onMouseEnter={() => setActiveIndex(idx)}
                   onClick={() => handleSelectResult(article.id)}
                   className={`w-full px-3 py-2.5 flex items-center gap-3 transition cursor-pointer ${

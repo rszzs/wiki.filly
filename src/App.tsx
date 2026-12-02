@@ -2935,6 +2935,7 @@ export default function App() {
           </Suspense>
         )}
         <OfflineIndicator />
+        <GlobalLinkPreview articles={articles} settings={settings} />
       </>
     );
   }
