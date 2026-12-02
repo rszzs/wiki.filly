@@ -12,13 +12,16 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'robots.txt'],
+        includeAssets: [
+          'assets/aistudio/Gemini_Generated_Image_l9fujvl9fujvl9fu_a4789a5f.png',
+          'robots.txt'
+        ],
         manifest: {
           id: '/',
           name: 'ويكي فيلي — Wiki Feyli Encyclopedia',
           short_name: 'Wiki Feyli',
           description:
-            'الموسوعة التوثيقية الحرة الثنائية اللغة لتاريخ وتراث ولغة وأعلام الأكراد الفيليين — Free Bilingual Encyclopedia of Feyli Kurds.',
+            'الموسوعة التوثيقية الحرة لتاريخ وتراث ولغة وأعلام الأكراد الفيليين — Free Trilingual Encyclopedia of Feyli Kurds.',
           theme_color: '#1e3a8a',
           background_color: '#ffffff',
           display: 'standalone',
@@ -28,19 +31,13 @@ export default defineConfig(() => {
           dir: 'rtl',
           icons: [
             {
-              src: '/pwa-192x192.png',
-              sizes: '192x192',
-              type: 'image/png',
-              purpose: 'any',
-            },
-            {
-              src: '/pwa-512x512.png',
+              src: '/assets/aistudio/Gemini_Generated_Image_l9fujvl9fujvl9fu_a4789a5f.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'any',
             },
             {
-              src: '/pwa-maskable-512x512.png',
+              src: '/assets/aistudio/Gemini_Generated_Image_l9fujvl9fujvl9fu_a4789a5f.png',
               sizes: '512x512',
               type: 'image/png',
               purpose: 'maskable',

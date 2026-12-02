@@ -409,42 +409,14 @@ export function Header({
             className="flex items-center gap-2.5 group min-w-0"
           >
             <div
-              className="w-8 h-8 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center"
+              className="w-9 h-9 sm:w-10 sm:h-10 shrink-0 rounded-full bg-white border border-[#eaecf0] dark:border-slate-700 overflow-hidden flex items-center justify-center"
               aria-hidden="true"
             >
-              <svg viewBox="0 0 64 64" className="w-full h-full">
-                <defs>
-                  <radialGradient id="wikiGlobeGrad" cx="38%" cy="32%" r="65%">
-                    <stop offset="0%" stopColor="#ffffff" />
-                    <stop offset="65%" stopColor="#e5e9ef" />
-                    <stop offset="100%" stopColor="#c5ccd6" />
-                  </radialGradient>
-                </defs>
-                <circle
-                  cx="32"
-                  cy="32"
-                  r="28"
-                  fill="url(#wikiGlobeGrad)"
-                  stroke="#a2a9b1"
-                  strokeWidth="1.5"
-                />
-                <ellipse cx="32" cy="32" rx="14" ry="27.5" fill="none" stroke="#8a9199" strokeWidth="1" />
-                <ellipse cx="32" cy="32" rx="27.5" ry="12" fill="none" stroke="#8a9199" strokeWidth="1" />
-                <line x1="6" y1="22" x2="58" y2="22" stroke="#a2a9b1" strokeWidth="0.9" />
-                <line x1="6" y1="42" x2="58" y2="42" stroke="#a2a9b1" strokeWidth="0.9" />
-                <text
-                  x="32"
-                  y="38"
-                  textAnchor="middle"
-                  fontFamily="Amiri, serif"
-                  fontSize="24"
-                  fontWeight="700"
-                  fill="#202122"
-                  className="wiki-logo-letter"
-                >
-                  {isEn ? 'W' : 'ف'}
-                </text>
-              </svg>
+              <img
+                src="/assets/aistudio/Gemini_Generated_Image_l9fujvl9fujvl9fu_a4789a5f.png"
+                alt=""
+                className="w-full h-full object-cover object-[50%_16%] scale-[1.36]"
+              />
             </div>
             <span className="wiki-title text-lg sm:text-[21px] font-bold text-[#202122] tracking-tight leading-none group-hover:text-[#3366cc] transition whitespace-nowrap">
               {brand.name}

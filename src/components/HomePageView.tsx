@@ -275,7 +275,8 @@ export function HomePageView({
     <div className="space-y-8 sm:space-y-10">
       {/* 1. Editorial Hero Banner — Clean, single focal entry, zero duplicated link bars */}
       <section className="border-b border-[#eaecf0] pb-7 sm:pb-8">
-        <div className="max-w-3xl space-y-4">
+        <div className="flex flex-col-reverse md:flex-row md:items-start md:justify-between gap-6">
+        <div className="max-w-3xl flex-1 min-w-0 space-y-4">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#14866d]">
             <Sparkles className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>
@@ -579,6 +580,23 @@ export function HomePageView({
               <span>{t3(lang, 'ساهم بكتابة مقالة', 'وتارێگ بنویس', 'Contribute an Article')}</span>
             </button>
           </div>
+        </div>
+
+        {/* Official Wiki Feyli Homepage Logo */}
+        <div className="shrink-0 flex justify-center md:justify-end">
+          <div className="w-40 h-40 sm:w-48 sm:h-48 lg:w-56 lg:h-56 bg-white rounded-sm border border-[#eaecf0] dark:border-slate-700 p-2.5 flex items-center justify-center shadow-xs">
+            <img
+              src="/assets/aistudio/Gemini_Generated_Image_l9fujvl9fujvl9fu_a4789a5f.png"
+              alt={t3(
+                lang,
+                'شعار ويكي فيلي — الموسوعة الفيلية الحرة',
+                'لۆگۆی ویکی فیلی — زانستنامەی ئازادی فەیلی',
+                'Wiki Feyli — The Free Feyli Encyclopedia Logo'
+              )}
+              className="w-full h-full object-contain"
+            />
+          </div>
+        </div>
         </div>
       </section>
 
