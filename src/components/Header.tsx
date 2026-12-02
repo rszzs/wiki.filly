@@ -1,5 +1,6 @@
 import { FormEvent, KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   Bookmark,
   BookOpen,
   Check,
@@ -11,6 +12,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  RefreshCw,
   Search,
   ShieldCheck,
   Sparkles,
@@ -52,11 +54,14 @@ interface HeaderProps {
   onRemoveBookmark?: (id: string) => void;
   onClearBookmarks?: () => void;
   isSignedIn?: boolean;
+  isEmailVerified?: boolean;
   isAdmin?: boolean;
   userDisplayName?: string | null;
   userEmail?: string | null;
   onSignIn?: () => void;
   onSignOut?: () => void;
+  onResendVerification?: () => void;
+  onRefreshVerification?: () => void;
   onOpenContributions?: () => void;
   onOpenAdmin?: () => void;
 }
@@ -85,11 +90,14 @@ export function Header({
   onRemoveBookmark,
   onClearBookmarks,
   isSignedIn = false,
+  isEmailVerified = true,
   isAdmin = false,
   userDisplayName,
   userEmail,
   onSignIn,
   onSignOut,
+  onResendVerification,
+  onRefreshVerification,
   onOpenContributions,
   onOpenAdmin
 }: HeaderProps) {
@@ -709,8 +717,8 @@ export function Header({
                 <button
                   type="button"
                   onClick={onSignIn}
-                  aria-label={t3(lang, 'تسجيل الدخول', 'چوونە ژوورەوە', 'Sign in with Google')}
-                  title={t3(lang, 'تسجيل الدخول بحساب Google', 'چوونە ژوورەوە وە Google', 'Sign in with Google')}
+                  aria-label={t3(lang, 'تسجيل الدخول أو إنشاء حساب', 'چوونە ژوورەوە یا تۆمارکردن', 'Sign in or Register')}
+                  title={t3(lang, 'تسجيل الدخول أو إنشاء حساب بالبريد والرمز', 'چوونە ژوورەوە یا دروستکردنی هەژمار', 'Sign in or create an account')}
                   className="inline-flex items-center justify-center gap-1.5 h-9 px-2.5 bg-[#f8f9fa] hover:bg-[#eaf3ff] text-[#202122] hover:text-[#3366cc] border border-[#c8ccd1] rounded-xs text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <LogIn className="w-3.5 h-3.5 text-[#3366cc] shrink-0" aria-hidden="true" />
@@ -739,10 +747,13 @@ export function Header({
                   </button>
 
                   {isAccountOpen && (
-                    <div className="absolute end-0 mt-1.5 w-60 bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 rounded-xs shadow-lg z-50 overflow-hidden text-xs">
+                    <div className="absolute end-0 mt-1.5 w-64 bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 rounded-xs shadow-lg z-50 overflow-hidden text-xs">
                       <div className="px-3.5 py-2.5 bg-[#f8f9fa] dark:bg-slate-800/80 border-b border-[#eaecf0] dark:border-slate-700">
                         <div className="font-bold text-[#202122] dark:text-slate-100 truncate">
-                          {userDisplayName || t3(lang, 'مساهم موثّق', 'بەشداربوی پشتڕاستکریای', 'Verified Contributor')}
+                          {userDisplayName ||
+                            (isEmailVerified
+                              ? t3(lang, 'مساهم موثّق', 'بەشداربوی پشتڕاستکریای', 'Verified Contributor')
+                              : t3(lang, 'مساهم مسجّل', 'بەشداربوی تۆمارکریای', 'Registered Member'))}
                         </div>
                         {userEmail && (
                           <div className="text-[11px] text-[#54595d] dark:text-slate-400 truncate mt-0.5">
@@ -750,6 +761,42 @@ export function Header({
                           </div>
                         )}
                       </div>
+                      {!isEmailVerified && (
+                        <div className="px-3.5 py-2.5 bg-amber-50 dark:bg-amber-950/40 border-b border-amber-200 dark:border-amber-900 space-y-2">
+                          <div className="flex items-start gap-1.5 text-[11px] text-[#8a5300] dark:text-amber-300 leading-snug">
+                            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>
+                              {t3(
+                                lang,
+                                'يرجى تفعيل بريدك الإلكتروني عبر الرابط المرسل لإرسال المساهمات.',
+                                'تکایە ئیمەیڵەکەد چالاک بکە ئەڕا ناردنی بەشداری.',
+                                'Verify your email link to submit contributions.'
+                              )}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            {onResendVerification && (
+                              <button
+                                type="button"
+                                onClick={onResendVerification}
+                                className="flex-1 py-1 px-2 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-800 text-[#8a5300] dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/40 rounded-xs text-[11px] font-semibold cursor-pointer"
+                              >
+                                {t3(lang, 'إعادة الإرسال', 'ناردنەوە', 'Resend link')}
+                              </button>
+                            )}
+                            {onRefreshVerification && (
+                              <button
+                                type="button"
+                                onClick={onRefreshVerification}
+                                className="py-1 px-2 bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-800 text-[#202122] dark:text-slate-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 rounded-xs text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                              >
+                                <RefreshCw className="w-3 h-3" aria-hidden="true" />
+                                <span>{t3(lang, 'تحديث', 'نوێکردنەوە', 'Refresh')}</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
                       <div className="py-1">
                         {onOpenContributions && (
                           <button

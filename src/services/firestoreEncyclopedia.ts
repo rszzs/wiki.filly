@@ -47,10 +47,14 @@ import {
   PendingRevision,
   PortalTaxonomyRecord,
   ProtectionLevel,
+  RegisteredUserRecord,
   RevisionSnapshot,
   SystemSettings,
   TalkMessage,
   TaxonomyCategoryKind,
+  UserAccountRole,
+  UserAccountStatus,
+  UserAuthProvider,
   WIKI_PORTALS,
   WikiPortal,
   formatPersonLifespan,
@@ -2312,4 +2316,157 @@ export async function deleteMediaGalleryItemInFirestore(mediaId: string): Promis
   }
 }
 
+/* ---------------- قاعدة بيانات المستخدمين المسجلين (/users) ---------------- */
 
+function inferUserAuthProvider(user: User): UserAuthProvider {
+  const hasGoogle = user.providerData?.some((p) => p?.providerId === 'google.com');
+  return hasGoogle ? 'google' : 'password';
+}
+
+function formatIsoDisplayMinute(date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(
+    date.getHours()
+  )}:${pad(date.getMinutes())}`;
+}
+
+export async function upsertUserProfileInFirestore(
+  user: User,
+  options?: {
+    displayName?: string;
+    timestamp?: string;
+    isAdmin?: boolean;
+  }
+): Promise<void> {
+  const uid = user.uid;
+  const email = typeof user.email === 'string' ? user.email.trim() : '';
+  if (!uid || uid.length < 6 || !ID_REGEX.test(uid) || email.length < 5 || email.length > 200) {
+    return;
+  }
+
+  const ref = doc(db, 'users', uid);
+  const path = `users/${uid}`;
+  const emailPrefix = email.split('@')[0]?.trim() || 'مساهم فيلي';
+  const rawName = options?.displayName?.trim() || user.displayName?.trim() || emailPrefix;
+  const displayName = clampMinMax(rawName, 2, 120, 'مساهم فيلي');
+  const authProvider = inferUserAuthProvider(user);
+  const nowDisplay = clampStr(options?.timestamp || formatIsoDisplayMinute(), 32);
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        uid,
+        displayName,
+        email,
+        role: options?.isAdmin ? 'admin' : 'contributor',
+        status: 'active',
+        authProvider,
+        emailVerified: Boolean(user.emailVerified),
+        joinedAt: nowDisplay,
+        lastLoginAt: nowDisplay,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp()
+      });
+      return;
+    }
+
+    const existing = snap.data() as Record<string, unknown>;
+    const existingName =
+      typeof existing.displayName === 'string' && existing.displayName.trim().length >= 2
+        ? existing.displayName.trim()
+        : displayName;
+    const nextDisplayName = clampMinMax(
+      options?.displayName?.trim() || user.displayName?.trim() || existingName,
+      2,
+      120,
+      'مساهم فيلي'
+    );
+
+    await updateDoc(ref, {
+      displayName: nextDisplayName,
+      email,
+      emailVerified: Boolean(user.emailVerified),
+      authProvider,
+      lastLoginAt: nowDisplay,
+      updatedAt: serverTimestamp()
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeRegisteredUsers(
+  isAdmin: boolean,
+  onData: (users: RegisteredUserRecord[]) => void
+): () => void {
+  if (!isAdmin) {
+    onData([]);
+    return () => {};
+  }
+  const path = 'users';
+  return onSnapshot(
+    collection(db, path),
+    (snapshot) => {
+      const list: RegisteredUserRecord[] = snapshot.docs.map((docSnap) => {
+        const d = docSnap.data() as Record<string, unknown>;
+        const role: UserAccountRole =
+          d.role === 'admin' || d.role === 'editor' ? d.role : 'contributor';
+        const status: UserAccountStatus = d.status === 'suspended' ? 'suspended' : 'active';
+        const authProvider: UserAuthProvider = d.authProvider === 'google' ? 'google' : 'password';
+        return {
+          uid: String(d.uid ?? docSnap.id),
+          displayName: String(d.displayName ?? ''),
+          email: String(d.email ?? ''),
+          role,
+          status,
+          authProvider,
+          emailVerified: Boolean(d.emailVerified),
+          joinedAt: String(d.joinedAt ?? ''),
+          lastLoginAt: String(d.lastLoginAt ?? '')
+        };
+      });
+      list.sort((a, b) =>
+        (b.lastLoginAt || b.joinedAt).localeCompare(a.lastLoginAt || a.joinedAt)
+      );
+      onData(list);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
+export async function updateRegisteredUserStatusInFirestore(
+  uid: string,
+  status: UserAccountStatus
+): Promise<void> {
+  const safeUid = sanitizeFirestoreId(uid, 'usr');
+  const path = `users/${safeUid}`;
+  try {
+    await updateDoc(doc(db, 'users', safeUid), {
+      status: status === 'suspended' ? 'suspended' : 'active',
+      updatedAt: serverTimestamp()
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function updateRegisteredUserRoleInFirestore(
+  uid: string,
+  role: UserAccountRole
+): Promise<void> {
+  const safeUid = sanitizeFirestoreId(uid, 'usr');
+  const safeRole: UserAccountRole =
+    role === 'admin' || role === 'editor' ? role : 'contributor';
+  const path = `users/${safeUid}`;
+  try {
+    await updateDoc(doc(db, 'users', safeUid), {
+      role: safeRole,
+      updatedAt: serverTimestamp()
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}

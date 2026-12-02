@@ -722,6 +722,73 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Registered Wiki Feyli user account profile (PII-isolated; readable only by owner or verified admin; passwords are never stored in Firestore).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 6,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 200
+        },
+        "role": {
+          "type": "string",
+          "enum": ["contributor", "editor", "admin"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"]
+        },
+        "authProvider": {
+          "type": "string",
+          "enum": ["password", "google"]
+        },
+        "emailVerified": {
+          "type": "boolean"
+        },
+        "joinedAt": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "maxLength": 32
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "role",
+        "status",
+        "authProvider",
+        "emailVerified",
+        "joinedAt",
+        "lastLoginAt",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -790,6 +857,12 @@
         "$ref": "#/entities/MediaGalleryItem"
       },
       "description": "Curated archival photographs and documentary videos displayed in the Video & Photos Portal (public read, admin write)."
+    },
+    "/users/{uid}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Registered user accounts created via Email/Password or Google sign-in (PII-isolated; owner get/update non-role fields, admin list/manage)."
     }
   }
 }

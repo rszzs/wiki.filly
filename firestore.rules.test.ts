@@ -191,5 +191,40 @@ export const DIRTY_DOZEN_SCENARIOS: DirtyDozenScenario[] = [
     operation: 'list',
     expectedResult: 'PERMISSION_DENIED',
     auth: { uid: 'user-1', email: 'u1@example.com', email_verified: true }
+  },
+  {
+    id: 13,
+    name: 'User self-privilege escalation creating admin role in /users/{uid}',
+    collectionPath: 'users/user_escalate_13',
+    operation: 'create',
+    expectedResult: 'PERMISSION_DENIED',
+    auth: { uid: 'user_escalate_13', email: 'u13@example.com', email_verified: true },
+    payload: {
+      uid: 'user_escalate_13',
+      displayName: 'مهاجم',
+      email: 'u13@example.com',
+      role: 'admin',
+      status: 'active',
+      authProvider: 'password',
+      emailVerified: true,
+      joinedAt: '2026-12-01 12:00',
+      lastLoginAt: '2026-12-01 12:00'
+    }
+  },
+  {
+    id: 14,
+    name: 'Cross-user PII read on /users/{otherUid}',
+    collectionPath: 'users/user_victim_14',
+    operation: 'get',
+    expectedResult: 'PERMISSION_DENIED',
+    auth: { uid: 'user_attacker_14', email: 'att@example.com', email_verified: true }
+  },
+  {
+    id: 15,
+    name: 'Non-admin list scraping on /users collection',
+    collectionPath: 'users',
+    operation: 'list',
+    expectedResult: 'PERMISSION_DENIED',
+    auth: { uid: 'user_attacker_15', email: 'att15@example.com', email_verified: true }
   }
 ];

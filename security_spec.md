@@ -7,7 +7,8 @@
 4. **No Self-Assigned Roles:** Non-admin contributors cannot set `role: 'moderator'` on talk messages, cannot set `status: 'approved'` when creating a `pendingRevision`, and cannot write `/admins/{uid}`.
 5. **Terminal State Locking:** Once a `pendingRevision` transitions to `approved` or `rejected`, non-admin users cannot alter it.
 6. **Temporal Integrity:** `createdAt` and `updatedAt` timestamps on Firestore writes are strictly validated against `request.time`.
-7. **PII Isolation & Query Enforcement:** `/admins/{uid}` (which may carry email metadata) is readable only by the owning UID or an admin; `/pendingRevisions` and `/reviewLog` list rules enforce `isAdmin() || resource.data.authorUid == request.auth.uid`.
+7. **PII Isolation & Query Enforcement:** `/admins/{uid}` and `/users/{uid}` (which carry user emails and account status) are readable only by the owning UID or a verified admin (`allow list: if isAdmin()`); `/pendingRevisions` and `/reviewLog` list rules enforce `isAdmin() || resource.data.authorUid == request.auth.uid`.
+8. **User Account Self-Escalation Prevention:** Newly registered users in `/users/{uid}` must match `request.auth.uid`, `request.auth.token.email`, and `request.auth.token.email_verified`, must be created with `role: 'contributor'` (unless verified admin) and `status: 'active'`, and cannot self-modify `role` or `status`. Passwords are never stored in Firestore.
 
 ## 2. The "Dirty Dozen" Payloads (Expected: PERMISSION_DENIED)
 1. **Unverified User Write:** Contributor with `email_verified: false` attempts to create a `pendingRevision`.
@@ -21,4 +22,6 @@
 9. **Unbounded Array Attack:** Write attempts to pass `categories` with >25 items or non-string element `[123]`.
 10. **Admin Spoofing / Unverified Admin Email:** User logs in with `email: "new.gov.iq@gmail.com"` and `email_verified: false` and tries to update `/settings/global`.
 11. **Direct Article Mutation by Non-Admin:** Regular authenticated user attempts to update or delete `/articles/ghulam-reza-arkawazi`.
-12. **Blanket List Scraping:** Non-admin authenticated user runs a collection-wide `getDocs(collection(db, 'pendingRevisions'))` without `where('authorUid', '==', uid)`.
+12. **Blanket List Scraping:** Non-admin authenticated user runs a collection-wide `getDocs(collection(db, 'pendingRevisions'))` or `getDocs(collection(db, 'users'))`.
+13. **User Self-Privilege Escalation:** Non-admin user attempts to create `/users/{uid}` with `role: "admin"` or update their own `role`/`status` field.
+14. **Cross-User PII Read:** Authenticated user `uidA` attempts `getDoc(doc(db, 'users', 'uidB'))` to read another user's email address.

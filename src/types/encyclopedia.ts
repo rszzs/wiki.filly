@@ -4,6 +4,22 @@ export type AccentTone = 'lapis' | 'bronze' | 'forest' | 'terracotta';
 
 export type ProtectionLevel = 'semi-protected' | 'strict-review' | 'open';
 
+export type UserAccountRole = 'contributor' | 'editor' | 'admin';
+export type UserAccountStatus = 'active' | 'suspended';
+export type UserAuthProvider = 'password' | 'google';
+
+export interface RegisteredUserRecord {
+  uid: string;
+  displayName: string;
+  email: string;
+  role: UserAccountRole;
+  status: UserAccountStatus;
+  authProvider: UserAuthProvider;
+  emailVerified: boolean;
+  joinedAt: string;
+  lastLoginAt: string;
+}
+
 export type ArticleType = 'person' | 'place' | 'general';
 
 export const ARTICLE_TYPE_OPTIONS: Array<{

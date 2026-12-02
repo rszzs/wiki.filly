@@ -46,8 +46,11 @@ import {
   PendingRevision,
   PortalTaxonomyRecord,
   ProtectionLevel,
+  RegisteredUserRecord,
   SystemSettings,
   TaxonomyCategoryKind,
+  UserAccountRole,
+  UserAccountStatus,
   WIKI_PORTALS,
   WikiPortal,
   evaluateArticleStubStatus
@@ -83,6 +86,7 @@ interface DashboardViewProps {
   pendingRevisions: PendingRevision[];
   reviewLog: PendingRevision[];
   members: MemberAccount[];
+  registeredUsers?: RegisteredUserRecord[];
   activeMemberName: string;
   adminEmail?: string | null;
   onSignOut?: () => void;
@@ -96,6 +100,8 @@ interface DashboardViewProps {
   }) => void;
   onToggleMemberStatus: (memberId: string) => void;
   onRemoveMember: (memberId: string) => void;
+  onToggleRegisteredUserStatus?: (uid: string, nextStatus: UserAccountStatus) => void;
+  onChangeRegisteredUserRole?: (uid: string, nextRole: UserAccountRole) => void;
   onOpenArticle: (articleId: string) => void;
   onOpenPageControl: (articleId: string) => void;
   onToggleArticleStub: (articleId: string, nextIsStub: boolean) => void;
@@ -164,6 +170,7 @@ export function DashboardView({
   pendingRevisions,
   reviewLog,
   members,
+  registeredUsers = [],
   activeMemberName,
   adminEmail,
   onSignOut,
@@ -173,6 +180,8 @@ export function DashboardView({
   onAddMember,
   onToggleMemberStatus,
   onRemoveMember,
+  onToggleRegisteredUserStatus,
+  onChangeRegisteredUserRole,
   onOpenArticle,
   onOpenPageControl,
   onToggleArticleStub,
@@ -229,6 +238,18 @@ export function DashboardView({
   const [newAccName, setNewAccName] = useState('');
   const [newAccRole, setNewAccRole] = useState('عضو مراجع');
   const [newAccSpecialty, setNewAccSpecialty] = useState('');
+  const [userSearchQuery, setUserSearchQuery] = useState('');
+
+  const filteredRegisteredUsers = useMemo(() => {
+    const q = userSearchQuery.trim().toLowerCase();
+    if (!q) return registeredUsers;
+    return registeredUsers.filter(
+      (u) =>
+        u.displayName.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q) ||
+        u.role.toLowerCase().includes(q)
+    );
+  }, [registeredUsers, userSearchQuery]);
 
   // System settings form
   const [formSettings, setFormSettings] = useState<SystemSettings>(settings);
@@ -1921,6 +1942,109 @@ export function DashboardView({
                   </form>
                 </section>
               </div>
+
+              {/* قاعدة بيانات المستخدمين المسجلين (/users) */}
+              <section className="bg-white border border-[#a2a9b1] rounded overflow-hidden">
+                <div className="bg-[#f8f9fa] px-4 py-3 border-b border-[#eaecf0] flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 font-bold text-sm text-[#202122]">
+                    <UserCog className="w-4 h-4 text-[#3366cc]" />
+                    <span>المستخدمون المسجلون في قاعدة البيانات ({registeredUsers.length})</span>
+                  </div>
+                  <input
+                    type="search"
+                    value={userSearchQuery}
+                    onChange={(e) => setUserSearchQuery(e.target.value)}
+                    placeholder="بحث بالاسم أو البريد..."
+                    className="px-2.5 py-1.5 text-xs bg-white border border-[#a2a9b1] rounded w-full sm:w-64 focus:outline-none focus:border-[#3366cc]"
+                  />
+                </div>
+
+                {filteredRegisteredUsers.length === 0 ? (
+                  <div className="p-6 text-center text-xs text-[#54595d]">
+                    {registeredUsers.length === 0
+                      ? 'لا يوجد مستخدمون مسجلون في قاعدة البيانات بعد. سيظهر هنا كل مستخدم يسجّل بالبريد والرمز أو عبر Google تلقائياً.'
+                      : 'لا توجد نتائج مطابقة لبحثك.'}
+                  </div>
+                ) : (
+                  <div className="divide-y divide-[#eaecf0] text-xs">
+                    {filteredRegisteredUsers.map((usr) => (
+                      <div
+                        key={usr.uid}
+                        className="p-4 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <UserCheck
+                              className={`w-4 h-4 shrink-0 ${
+                                usr.status === 'active' ? 'text-[#14866d]' : 'text-[#54595d]'
+                              }`}
+                            />
+                            <span className="font-bold text-sm text-[#202122]">
+                              {usr.displayName}
+                            </span>
+                            <span
+                              dir="ltr"
+                              className="font-mono-tabular text-[11px] text-[#54595d]"
+                            >
+                              {usr.email}
+                            </span>
+                            <span className="text-[11px] px-1.5 py-0.5 border border-[#c8ccd1] bg-[#f8f9fa] rounded-xs text-[#202122]">
+                              {usr.authProvider === 'google' ? 'Google' : 'بريد ورمز'}
+                            </span>
+                            <span
+                              className={`text-[11px] font-semibold ${
+                                usr.emailVerified ? 'text-[#14866d]' : 'text-[#ac6600]'
+                              }`}
+                            >
+                              {usr.emailVerified ? '· بريد مفعّل' : '· بانتظار التفعيل'}
+                            </span>
+                            {usr.status === 'suspended' && (
+                              <span className="text-[11px] text-[#d33] font-bold">(موقوف)</span>
+                            )}
+                          </div>
+                          <div className="text-[#54595d] text-[11px]">
+                            تاريخ التسجيل: {usr.joinedAt || '—'} · آخر دخول: {usr.lastLoginAt || '—'}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          {onChangeRegisteredUserRole && (
+                            <select
+                              aria-label={`دور المستخدم ${usr.displayName}`}
+                              value={usr.role}
+                              onChange={(e) =>
+                                onChangeRegisteredUserRole(
+                                  usr.uid,
+                                  e.target.value as UserAccountRole
+                                )
+                              }
+                              className="px-2 py-1 bg-white border border-[#a2a9b1] rounded text-xs"
+                            >
+                              <option value="contributor">مساهم</option>
+                              <option value="editor">محرر</option>
+                              <option value="admin">مدير</option>
+                            </select>
+                          )}
+                          {onToggleRegisteredUserStatus && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onToggleRegisteredUserStatus(
+                                  usr.uid,
+                                  usr.status === 'active' ? 'suspended' : 'active'
+                                )
+                              }
+                              className="px-2.5 py-1 bg-[#f8f9fa] hover:bg-gray-100 border border-[#a2a9b1] rounded cursor-pointer"
+                            >
+                              {usr.status === 'active' ? 'تعليق' : 'تفعيل'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
             </div>
           )}
 

@@ -1,5 +1,16 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, User } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  reload,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile,
+  User
+} from 'firebase/auth';
 import {
   AlertCircle,
   ArrowLeft,
@@ -16,6 +27,7 @@ import {
   X
 } from 'lucide-react';
 import { ArticleTab, ArticleView } from './components/ArticleView';
+import { AuthModal, AuthModalMode } from './components/AuthModal';
 import { BackToTopButton } from './components/BackToTopButton';
 import { stripWikitext } from './components/CitationText';
 import { Header, PublicPage } from './components/Header';
@@ -108,6 +120,7 @@ import {
   subscribePendingRevisions,
   subscribePortalTaxonomy,
   subscribePublicArticles,
+  subscribeRegisteredUsers,
   syncMissingBuiltInArticlesForAdmin,
   syncMissingDefaultQuotesForAdmin,
   syncStateToFirestore,
@@ -117,9 +130,12 @@ import {
   updateArticleControlsInFirestore,
   updateArticleQuickTagsInFirestore,
   updateArticleStubStatusInFirestore,
+  updateRegisteredUserRoleInFirestore,
+  updateRegisteredUserStatusInFirestore,
   upsertHeritageQuoteInFirestore,
   upsertMediaGalleryItemInFirestore,
-  upsertPortalTaxonomyInFirestore
+  upsertPortalTaxonomyInFirestore,
+  upsertUserProfileInFirestore
 } from './services/firestoreEncyclopedia';
 import { DEFAULT_MEDIA_GALLERY_ITEMS } from './services/wikiDataAdapter';
 import {
@@ -137,9 +153,12 @@ import {
   PortalTaxonomyRecord,
   ProtectionLevel,
   QuickEditorialTagKey,
+  RegisteredUserRecord,
   SystemSettings,
   TalkMessage,
   TaxonomyCategoryKind,
+  UserAccountRole,
+  UserAccountStatus,
   WikiPortal,
   evaluateArticleStubStatus,
   getEffectiveSubcategories,
@@ -333,6 +352,9 @@ export default function App() {
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [draftArticleTitle, setDraftArticleTitle] = useState('');
   const [draftArticlePortal, setDraftArticlePortal] = useState<WikiPortal | undefined>(undefined);
+  const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
+  const [registeredUsers, setRegisteredUsers] = useState<RegisteredUserRecord[]>([]);
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [isFocusedReading, setIsFocusedReading] = useState(false);
   const [notice, setNotice] = useState<NoticeBanner | null>(null);
@@ -476,11 +498,19 @@ export default function App() {
             setIsAdmin(adminFlag);
             setAuthReady(true);
           }
+          void upsertUserProfileInFirestore(user, {
+            isAdmin: adminFlag,
+            timestamp: formatCurrentTimestamp()
+          }).catch(() => {});
         } catch {
           if (!cancelled) {
             setIsAdmin(false);
             setAuthReady(true);
           }
+          void upsertUserProfileInFirestore(user, {
+            isAdmin: false,
+            timestamp: formatCurrentTimestamp()
+          }).catch(() => {});
         }
       } else {
         setIsAdmin(false);
@@ -756,17 +786,19 @@ export default function App() {
       });
   }, [authReady, firebaseUser, isAdmin, articlesLoadedFromDb, articlesEmptyInDb]);
 
-  // اشتراك المراجعات المعلقة وسجل الإشراف والمشرفين وإحصائيات المقالات حسب الصلاحية
+  // اشتراك المراجعات المعلقة وسجل الإشراف والمشرفين والمستخدمين وإحصائيات المقالات حسب الصلاحية
   useEffect(() => {
     if (!authReady) return;
     const unsubPending = subscribePendingRevisions(firebaseUser, isAdmin, setPendingRevisions);
     const unsubLog = subscribeAdminReviewLog(isAdmin, setReviewLog);
     const unsubMembers = subscribeAdminMembers(isAdmin, setMembers);
+    const unsubUsers = subscribeRegisteredUsers(isAdmin, setRegisteredUsers);
     const unsubMetrics = subscribeAdminArticleMetrics(isAdmin, setFirestoreArticleMetrics);
     return () => {
       unsubPending();
       unsubLog();
       unsubMembers();
+      unsubUsers();
       unsubMetrics();
     };
   }, [authReady, firebaseUser, isAdmin]);
@@ -1012,23 +1044,226 @@ export default function App() {
     lang
   ]);
 
-  // ---------------- دوال تسجيل الدخول والخروج عبر Google ----------------
+  // ---------------- دوال تسجيل الدخول والتسجيل (بريد ورمز + Google) ----------------
+  const mapAuthErrorMessage = (err: unknown): string => {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code ?? '')
+        : err instanceof Error
+          ? err.message
+          : '';
+    if (code.includes('operation-not-allowed')) {
+      return t3(
+        lang,
+        'تسجيل الدخول بالبريد والرمز غير مفعّل حالياً في Firebase Console. يرجى تفعيل مزوّد Email/Password من إعدادات Authentication.',
+        'چوونە ژوورەوە وە ئیمەیڵ و تێپەڕەوشە لە Firebase چالاک نەکریایە.',
+        'Email/Password sign-in is not yet enabled in Firebase Console Authentication providers.'
+      );
+    }
+    if (code.includes('email-already-in-use')) {
+      return t3(
+        lang,
+        'هذا البريد الإلكتروني مسجّل مسبقاً. يرجى تسجيل الدخول به أو استعادة الرمز السري.',
+        'ئەم ئیمەیڵە پێشتر تۆمار کریایە. تکایە بچۆ ژوورەوە.',
+        'This email is already registered. Please sign in or reset your password.'
+      );
+    }
+    if (
+      code.includes('invalid-credential') ||
+      code.includes('wrong-password') ||
+      code.includes('user-not-found')
+    ) {
+      return t3(
+        lang,
+        'البريد الإلكتروني أو الرمز السري غير صحيح.',
+        'ئیمەیڵ یا تێپەڕەوشە هەڵەیە.',
+        'Invalid email or password.'
+      );
+    }
+    if (code.includes('weak-password')) {
+      return t3(
+        lang,
+        'الرمز السري ضعيف جداً. يرجى اختيار رمز مكوّن من 6 أحرف أو أرقام على الأقل.',
+        'تێپەڕەوشەکە زۆر لاوازە. لانی کەم 6 پیت یا ژمارە بنویس.',
+        'Password is too weak. Please use at least 6 characters.'
+      );
+    }
+    if (code.includes('invalid-email')) {
+      return t3(
+        lang,
+        'صيغة البريد الإلكتروني غير صحيحة.',
+        'شێوەی ئیمەیڵەکە هەڵەیە.',
+        'Please enter a valid email address.'
+      );
+    }
+    if (code.includes('too-many-requests')) {
+      return t3(
+        lang,
+        'تم تنفيذ محاولات كثيرة متتالية. يرجى الانتظار قليلاً ثم المحاولة مرة أخرى.',
+        'هەوڵی زۆر درایە. کەمێگ بوەستە و دووبارە هەوڵ بدە.',
+        'Too many attempts. Please wait a moment and try again.'
+      );
+    }
+    if (code.includes('popup-closed-by-user')) {
+      return t3(
+        lang,
+        'تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.',
+        'پەنجەرەی چوونە ژوورەوە داخرا پێش تەواوبوون.',
+        'Sign-in popup was closed before completing.'
+      );
+    }
+    return t3(
+      lang,
+      'تعذر إتمام العملية. يرجى التحقق من البيانات والمحاولة مرة أخرى.',
+      'نەتوانریا کردارەکە تەواو بکرێد. دووبارە هەوڵ بدە.',
+      'Unable to complete authentication. Please try again.'
+    );
+  };
+
+  const handleOpenAuthModal = (mode: AuthModalMode = 'signin') => {
+    setAuthError(null);
+    setAuthModalMode(mode);
+    setIsAuthModalOpen(true);
+  };
+
   const handleSignInWithGoogle = async () => {
     if (isSigningIn) return;
     setIsSigningIn(true);
     setAuthError(null);
     try {
-      await signInWithPopup(auth, googleProvider);
-      notify('تم تسجيل الدخول بحساب Google بنجاح.');
+      const cred = await signInWithPopup(auth, googleProvider);
+      const adminFlag = await checkIsUserAdmin(cred.user);
+      await upsertUserProfileInFirestore(cred.user, {
+        isAdmin: adminFlag,
+        timestamp: formatCurrentTimestamp()
+      }).catch(() => {});
+      notify('تم تسجيل الدخول بحساب Google وحفظ بياناتك بنجاح.');
     } catch (err) {
-      const message =
-        err instanceof Error && err.message.includes('popup-closed-by-user')
-          ? 'تم إغلاق نافذة تسجيل الدخول قبل إتمام العملية.'
-          : 'تعذر إتمام تسجيل الدخول عبر Google. يرجى التحقق من السماح للنوافذ المنبثقة والمحاولة مرة أخرى.';
+      const message = mapAuthErrorMessage(err);
       setAuthError(message);
       notify(message, 'error');
+      throw new Error(message);
     } finally {
       setIsSigningIn(false);
+    }
+  };
+
+  const handleSignInWithEmail = async (email: string, password: string) => {
+    if (isSigningIn) return;
+    setIsSigningIn(true);
+    setAuthError(null);
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email, password);
+      const adminFlag = await checkIsUserAdmin(cred.user);
+      await upsertUserProfileInFirestore(cred.user, {
+        isAdmin: adminFlag,
+        timestamp: formatCurrentTimestamp()
+      }).catch(() => {});
+      notify('تم تسجيل الدخول بالبريد الإلكتروني بنجاح.');
+    } catch (err) {
+      const message = mapAuthErrorMessage(err);
+      setAuthError(message);
+      throw new Error(message);
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleRegisterWithEmail = async (
+    displayName: string,
+    email: string,
+    password: string
+  ) => {
+    if (isSigningIn) return;
+    setIsSigningIn(true);
+    setAuthError(null);
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email, password);
+      await updateProfile(cred.user, { displayName });
+      await upsertUserProfileInFirestore(cred.user, {
+        displayName,
+        isAdmin: false,
+        timestamp: formatCurrentTimestamp()
+      });
+      await sendEmailVerification(cred.user).catch(() => {});
+      setFirebaseUser(auth.currentUser);
+      notify(
+        'تم إنشاء الحساب وحفظه في قاعدة البيانات بنجاح! أرسلنا رابط تفعيل إلى بريدك الإلكتروني.'
+      );
+    } catch (err) {
+      const message = mapAuthErrorMessage(err);
+      setAuthError(message);
+      throw new Error(message);
+    } finally {
+      setIsSigningIn(false);
+    }
+  };
+
+  const handleResetPassword = async (email: string) => {
+    setAuthError(null);
+    try {
+      await sendPasswordResetEmail(auth, email);
+      notify('تم إرسال رابط استعادة الرمز السري إلى بريدك الإلكتروني.', 'info');
+    } catch (err) {
+      const message = mapAuthErrorMessage(err);
+      setAuthError(message);
+      throw new Error(message);
+    }
+  };
+
+  const handleResendVerificationEmail = async () => {
+    if (!firebaseUser) return;
+    try {
+      await sendEmailVerification(firebaseUser);
+      notify('تم إعادة إرسال رابط تفعيل البريد الإلكتروني إلى صندوق الوارد.', 'info');
+    } catch (err) {
+      notify(mapAuthErrorMessage(err), 'error');
+    }
+  };
+
+  const handleRefreshVerificationStatus = async () => {
+    if (!firebaseUser) return;
+    try {
+      await reload(firebaseUser);
+      await firebaseUser.getIdToken(true);
+      const refreshedUser = auth.currentUser;
+      setFirebaseUser(refreshedUser);
+      if (refreshedUser) {
+        const adminFlag = await checkIsUserAdmin(refreshedUser);
+        setIsAdmin(adminFlag);
+        await upsertUserProfileInFirestore(refreshedUser, {
+          isAdmin: adminFlag,
+          timestamp: formatCurrentTimestamp()
+        }).catch(() => {});
+        if (refreshedUser.emailVerified) {
+          notify('تم تأكيد تفعيل بريدك الإلكتروني بنجاح! يمكنك الآن إرسال المساهمات.');
+        } else {
+          notify('البريد الإلكتروني لم يُفعّل بعد. يرجى فتح رابط التفعيل في بريدك أولاً.', 'info');
+        }
+      }
+    } catch {
+      notify('تعذر تحديث حالة تفعيل الحساب. حاول مرة أخرى.', 'error');
+    }
+  };
+
+  const handleToggleRegisteredUserStatus = async (
+    uid: string,
+    nextStatus: UserAccountStatus
+  ) => {
+    try {
+      await updateRegisteredUserStatusInFirestore(uid, nextStatus);
+      notify(nextStatus === 'suspended' ? 'تم تعليق حساب المستخدم.' : 'تم تفعيل حساب المستخدم.');
+    } catch {
+      notify('تعذر تحديث حالة المستخدم في قاعدة البيانات.', 'error');
+    }
+  };
+
+  const handleChangeRegisteredUserRole = async (uid: string, nextRole: UserAccountRole) => {
+    try {
+      await updateRegisteredUserRoleInFirestore(uid, nextRole);
+      notify('تم تحديث دور المستخدم في قاعدة البيانات.');
+    } catch {
+      notify('تعذر تحديث دور المستخدم.', 'error');
     }
   };
 
@@ -2397,7 +2632,7 @@ export default function App() {
             <div className="space-y-2.5 pt-1">
               <button
                 type="button"
-                onClick={handleSignInWithGoogle}
+                onClick={() => handleOpenAuthModal('signin')}
                 disabled={isSigningIn}
                 className="w-full py-2.5 px-4 bg-[#3366cc] hover:bg-[#2a4b8d] disabled:opacity-60 text-white text-sm font-bold rounded flex items-center justify-center gap-2 cursor-pointer"
               >
@@ -2407,13 +2642,19 @@ export default function App() {
                   <LogIn className="w-4 h-4" aria-hidden="true" />
                 )}
                 <span>
-                  {isSigningIn
-                    ? isEn
-                      ? 'Signing in…'
-                      : 'جارٍ تسجيل الدخول...'
-                    : isEn
-                      ? 'Sign in with Google'
-                      : 'تسجيل الدخول عبر Google'}
+                  {isEn ? 'Sign in with Email & Password' : 'تسجيل الدخول بالبريد والرمز السري'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleSignInWithGoogle().catch(() => {})}
+                disabled={isSigningIn}
+                className="w-full py-2.5 px-4 bg-[#f8f9fa] hover:bg-[#eaf3ff] disabled:opacity-60 text-[#202122] border border-[#a2a9b1] text-xs font-bold rounded flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <LogIn className="w-4 h-4 text-[#3366cc]" aria-hidden="true" />
+                <span>
+                  {isEn ? 'Sign in with Google' : 'تسجيل الدخول عبر Google'}
                 </span>
               </button>
 
@@ -2429,6 +2670,18 @@ export default function App() {
               </button>
             </div>
           </div>
+
+          <AuthModal
+            isOpen={isAuthModalOpen}
+            initialMode={authModalMode}
+            isBusy={isSigningIn}
+            externalError={authError}
+            onClose={() => setIsAuthModalOpen(false)}
+            onSignInWithEmail={handleSignInWithEmail}
+            onRegisterWithEmail={handleRegisterWithEmail}
+            onResetPassword={handleResetPassword}
+            onSignInWithGoogle={handleSignInWithGoogle}
+          />
         </div>
       );
     }
@@ -2568,7 +2821,7 @@ export default function App() {
                 showViewsChart={true}
                 isSignedIn={Boolean(firebaseUser?.emailVerified)}
                 userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
-                onSignIn={handleSignInWithGoogle}
+                onSignIn={() => handleOpenAuthModal('signin')}
                 settings={settings}
                 canDeleteArticle={articles.length > 1}
                 existingTitles={existingTitles}
@@ -2618,6 +2871,7 @@ export default function App() {
                 pendingRevisions={pendingRevisions}
                 reviewLog={reviewLog}
                 members={members}
+                registeredUsers={registeredUsers}
                 activeMemberName={activeMemberName}
                 adminEmail={firebaseUser.email}
                 onSignOut={handleSignOut}
@@ -2627,6 +2881,8 @@ export default function App() {
                 onAddMember={handleAddMember}
                 onToggleMemberStatus={handleToggleMemberStatus}
                 onRemoveMember={handleRemoveMember}
+                onToggleRegisteredUserStatus={handleToggleRegisteredUserStatus}
+                onChangeRegisteredUserRole={handleChangeRegisteredUserRole}
                 onOpenArticle={(id) => handleOpenArticle(id, 'read', true)}
                 onOpenPageControl={(id) => handleOpenArticle(id, 'control', true)}
                 onToggleArticleStub={handleToggleArticleStub}
@@ -2667,7 +2923,7 @@ export default function App() {
               isAdminSession={true}
               isSignedIn={Boolean(firebaseUser?.emailVerified)}
               userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
-              onSignIn={handleSignInWithGoogle}
+              onSignIn={() => handleOpenAuthModal('signin')}
               existingArticles={articles}
               members={members}
               activeMemberName={activeMemberName}
@@ -2706,12 +2962,15 @@ export default function App() {
           bookmarkedIds={bookmarkedIds}
           onRemoveBookmark={removeBookmark}
           onClearBookmarks={clearBookmarks}
-          isSignedIn={Boolean(firebaseUser?.emailVerified)}
+          isSignedIn={Boolean(firebaseUser)}
+          isEmailVerified={Boolean(firebaseUser?.emailVerified)}
           isAdmin={isAdmin}
           userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
           userEmail={firebaseUser?.email}
-          onSignIn={handleSignInWithGoogle}
+          onSignIn={() => handleOpenAuthModal('signin')}
           onSignOut={handleSignOut}
+          onResendVerification={handleResendVerificationEmail}
+          onRefreshVerification={handleRefreshVerificationStatus}
           onOpenContributions={handleNavigateContributions}
           onOpenAdmin={isAdmin ? handleOpenAdmin : undefined}
         />
@@ -2847,7 +3106,7 @@ export default function App() {
                 articles={articles}
                 pendingRevisions={pendingRevisions}
                 reviewLog={reviewLog}
-                onSignIn={handleSignInWithGoogle}
+                onSignIn={() => handleOpenAuthModal('signin')}
                 onSelectArticle={(id) => handleOpenArticle(id, 'read')}
                 onProposeNewArticle={() => openNewArticleModal()}
                 onGoHome={handleNavigateHome}
@@ -2887,7 +3146,7 @@ export default function App() {
                       <button
                         type="button"
                         disabled={isSigningIn}
-                        onClick={handleSignInWithGoogle}
+                        onClick={() => handleOpenAuthModal('signin')}
                         className="px-4 py-2 bg-[#3366cc] hover:bg-[#2a4b8d] disabled:opacity-60 text-white text-xs font-bold rounded-xs inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <LogIn className="w-4 h-4" aria-hidden="true" />
@@ -2988,7 +3247,7 @@ export default function App() {
               onSelectArticle={(id) => handleOpenArticle(id, 'read')}
               isSignedIn={Boolean(firebaseUser?.emailVerified)}
               userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
-              onSignIn={handleSignInWithGoogle}
+              onSignIn={() => handleOpenAuthModal('signin')}
               settings={settings}
               canDeleteArticle={isAdmin && articles.length > 1}
               existingTitles={existingTitles}
@@ -3142,7 +3401,7 @@ export default function App() {
             isAdminSession={isAdmin}
             isSignedIn={Boolean(firebaseUser?.emailVerified)}
             userDisplayName={firebaseUser?.displayName || firebaseUser?.email}
-            onSignIn={handleSignInWithGoogle}
+            onSignIn={() => handleOpenAuthModal('signin')}
             existingArticles={articles}
             members={members}
             activeMemberName={activeMemberName}
@@ -3152,6 +3411,18 @@ export default function App() {
           />
         </Suspense>
       )}
+
+      <AuthModal
+        isOpen={isAuthModalOpen}
+        initialMode={authModalMode}
+        isBusy={isSigningIn}
+        externalError={authError}
+        onClose={() => setIsAuthModalOpen(false)}
+        onSignInWithEmail={handleSignInWithEmail}
+        onRegisterWithEmail={handleRegisterWithEmail}
+        onResetPassword={handleResetPassword}
+        onSignInWithGoogle={handleSignInWithGoogle}
+      />
 
       <OfflineIndicator />
     </div>
