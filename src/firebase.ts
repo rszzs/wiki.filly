@@ -13,11 +13,19 @@ import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
+const FIRESTORE_TRANSPORT_SETTINGS = {
+  experimentalForceLongPolling: true,
+  experimentalLongPollingOptions: {
+    timeoutSeconds: 20
+  }
+} as const;
+
 function createCachedFirestore(): Firestore {
   try {
     return initializeFirestore(
       app,
       {
+        ...FIRESTORE_TRANSPORT_SETTINGS,
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager()
         })
@@ -25,7 +33,15 @@ function createCachedFirestore(): Firestore {
       firebaseConfig.firestoreDatabaseId
     );
   } catch {
-    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    try {
+      return initializeFirestore(
+        app,
+        { ...FIRESTORE_TRANSPORT_SETTINGS },
+        firebaseConfig.firestoreDatabaseId
+      );
+    } catch {
+      return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+    }
   }
 }
 
