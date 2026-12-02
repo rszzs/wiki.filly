@@ -129,68 +129,23 @@ function ExternalLinkWithPreview({
   label: string;
   contextText: string;
 }) {
-  const [open, setOpen] = useState(false);
-  let hostname = href;
-  try {
-    hostname = new URL(href).hostname.replace(/^www\./, '');
-  } catch {
-    hostname = href;
-  }
   const cleanContext = contextText
     .replace(href, '')
     .replace(/\s+/g, ' ')
     .trim();
 
   return (
-    <span
-      className="relative inline-block"
-      onMouseEnter={() => setOpen(true)}
-      onMouseLeave={() => setOpen(false)}
-      onFocus={() => setOpen(true)}
-      onBlur={() => setOpen(false)}
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      dir="ltr"
+      data-preview-context={cleanContext}
+      className="text-[#3366cc] hover:underline break-all inline-flex items-center gap-1"
     >
-      <a
-        href={href}
-        target="_blank"
-        rel="noopener noreferrer"
-        dir="ltr"
-        className="text-[#3366cc] hover:underline break-all inline-flex items-center gap-1"
-      >
-        <span>{label}</span>
-        <ExternalLink className="w-3 h-3 shrink-0 opacity-75" aria-hidden="true" />
-      </a>
-      {open && (
-        <span
-          role="tooltip"
-          className="absolute bottom-full start-0 mb-2 w-72 bg-white dark:bg-slate-900 border border-[#a2a9b1] dark:border-slate-700 rounded-xs shadow-xl z-50 overflow-hidden text-start pointer-events-none block"
-        >
-          <span className="flex items-start gap-2.5 p-3">
-            <span className="w-9 h-9 rounded-xs bg-[#eaf3ff] dark:bg-slate-800 border border-[#c8ccd1] dark:border-slate-700 flex items-center justify-center shrink-0 mt-0.5">
-              <ExternalLink className="w-4 h-4 text-[#3366cc]" aria-hidden="true" />
-            </span>
-            <span className="min-w-0 flex-1 space-y-1 block">
-              <span
-                dir="ltr"
-                className="block text-[11px] font-bold text-[#3366cc] truncate"
-              >
-                {hostname}
-              </span>
-              {cleanContext && (
-                <span className="block text-[11.5px] leading-snug text-[#202122] dark:text-slate-200 line-clamp-2">
-                  {cleanContext}
-                </span>
-              )}
-              <span
-                dir="ltr"
-                className="block text-[10px] font-mono-tabular text-[#54595d] dark:text-slate-400 truncate"
-              >
-                {href}
-              </span>
-            </span>
-          </span>
-        </span>
-      )}
-    </span>
+      <span>{label}</span>
+      <ExternalLink className="w-3 h-3 shrink-0 opacity-75" aria-hidden="true" />
+    </a>
   );
 }
 
@@ -1459,6 +1414,7 @@ export function ArticleView({
                       href={`https://wa.me/?text=${encodeURIComponent(`${displayTitle} — ${articlePermalink}`)}`}
                       target="_blank"
                       rel="noopener noreferrer"
+                      data-no-link-preview="true"
                       onClick={() => setIsShareMenuOpen(false)}
                       className="w-full px-3 py-1.5 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2"
                     >
@@ -1469,6 +1425,7 @@ export function ArticleView({
                       href={`https://t.me/share/url?url=${encodeURIComponent(articlePermalink)}&text=${encodeURIComponent(displayTitle)}`}
                       target="_blank"
                       rel="noopener noreferrer"
+                      data-no-link-preview="true"
                       onClick={() => setIsShareMenuOpen(false)}
                       className="w-full px-3 py-1.5 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2"
                     >
@@ -1479,6 +1436,7 @@ export function ArticleView({
                       href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(displayTitle)}&url=${encodeURIComponent(articlePermalink)}`}
                       target="_blank"
                       rel="noopener noreferrer"
+                      data-no-link-preview="true"
                       onClick={() => setIsShareMenuOpen(false)}
                       className="w-full px-3 py-1.5 text-start hover:bg-[#eaf3ff] dark:hover:bg-slate-800 text-[#202122] dark:text-slate-100 flex items-center gap-2"
                     >

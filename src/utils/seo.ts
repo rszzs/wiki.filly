@@ -218,7 +218,7 @@ export function applySeoMetadata(
       canonical: getAbsoluteUrl(getAboutPath()),
       siteName,
       ogLocale,
-      imageUrl: '/assets/images/feyli_heritage_crafts_1795647837850.jpg'
+      imageUrl: '/assets/og/crafts.jpg'
     });
     return;
   }
@@ -299,7 +299,7 @@ export function applySeoMetadata(
       canonical: getAbsoluteUrl(getLegalPath()),
       siteName,
       ogLocale,
-      imageUrl: '/assets/images/ilam_wali_fortress_1795647836912.jpg'
+      imageUrl: '/assets/og/ilam.jpg'
     });
     return;
   }

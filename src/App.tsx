@@ -30,6 +30,7 @@ import { ArticleTab, ArticleView } from './components/ArticleView';
 import { AuthModal, AuthModalMode } from './components/AuthModal';
 import { BackToTopButton } from './components/BackToTopButton';
 import { stripWikitext } from './components/CitationText';
+import { GlobalLinkPreview } from './components/GlobalLinkPreview';
 import { Header, PublicPage } from './components/Header';
 import { HomePageView } from './components/HomePageView';
 import { MobileBottomNav } from './components/MobileBottomNav';
@@ -3425,6 +3426,7 @@ export default function App() {
       />
 
       <OfflineIndicator />
+      <GlobalLinkPreview articles={articles} settings={settings} />
     </div>
   );
 }

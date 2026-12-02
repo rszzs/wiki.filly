@@ -216,6 +216,7 @@ export function WikiLinkWithPreview({
         anchorRef.current = node;
       }}
       href={href}
+      data-wiki-preview="true"
       onClick={handleNavigate}
       onMouseEnter={() => scheduleOpen(false)}
       onMouseLeave={scheduleClose}
@@ -448,6 +449,7 @@ export function WikiLinkWithPreview({
             ) : href ? (
               <a
                 href={href}
+                data-no-link-preview="true"
                 onClick={handleNavigate}
                 className="font-bold text-[#3366cc] hover:underline inline-flex items-center gap-1"
               >

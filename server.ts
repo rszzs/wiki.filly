@@ -1,7 +1,9 @@
 import 'dotenv/config';
+import dns from 'dns/promises';
 import express, { Request, Response } from 'express';
 import fs from 'fs';
 import http from 'http';
+import net from 'net';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -101,7 +103,15 @@ function extractIsoDate(raw?: string): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-const DEFAULT_OG_IMAGE_REL = '/assets/images/baghdad_shorja_bazaar_1795647836203.jpg';
+const DEFAULT_OG_IMAGE_REL = '/assets/og/default-og.jpg';
+
+const LEGACY_TO_OG_IMAGE: Record<string, string> = {
+  '/assets/images/baghdad_shorja_bazaar_1795647836203.jpg': '/assets/og/shorja.jpg',
+  '/assets/images/feyli_heritage_crafts_1795647837850.jpg': '/assets/og/crafts.jpg',
+  '/assets/images/feyli_memorial_courtyard_1795647838673.jpg': '/assets/og/memorial.jpg',
+  '/assets/images/ilam_wali_fortress_1795647836912.jpg': '/assets/og/ilam.jpg',
+  '/assets/images/khanaqin_alwand_bridge_1795647834570.jpg': '/assets/og/khanaqin.jpg'
+};
 
 const PORTAL_PREVIEW_META: Record<
   string,
@@ -124,7 +134,7 @@ const PORTAL_PREVIEW_META: Record<
     descSdh: 'لێکۆڵینەوەی مێژوویی و کەلەپووری و کۆمەڵایەتی دەربارەی کوردەیل فیلی.',
     titleEn: 'Articles & Studies Portal — Wiki Feyli',
     descEn: 'Documented historical, cultural, social, and economic studies on Feyli Kurdish heritage.',
-    image: '/assets/images/feyli_heritage_crafts_1795647837850.jpg'
+    image: '/assets/og/crafts.jpg'
   },
   personalities: {
     portalAr: 'الشخصيات والأعلام',
@@ -134,7 +144,7 @@ const PORTAL_PREVIEW_META: Record<
     descSdh: 'ژیاننامەی بەڵگەنامەکریای پێشەنگەیل، زانایەیل، شاعیرەیل و هونەرمەندەیل فیلی.',
     titleEn: 'Personalities & Biographies — Wiki Feyli',
     descEn: 'Verified biographies of Feyli Kurdish pioneers, scholars, poets, artists, and public figures.',
-    image: '/assets/images/baghdad_shorja_bazaar_1795647836203.jpg'
+    image: '/assets/og/shorja.jpg'
   },
   cities: {
     portalAr: 'المدن والمعالم والأسواق',
@@ -144,7 +154,7 @@ const PORTAL_PREVIEW_META: Record<
     descSdh: 'شارەیل مێژوویی و بازاڕەیل کەلەپووری لە بەغدا و خانەقین و مەندەلی و بەدرە و ئیلام.',
     titleEn: 'Cities, Landmarks & Markets — Wiki Feyli',
     descEn: 'Historic cities, heritage markets, and landmarks across Baghdad, Khanaqin, Mandali, Badra, and Ilam.',
-    image: '/assets/images/khanaqin_alwand_bridge_1795647834570.jpg'
+    image: '/assets/og/khanaqin.jpg'
   },
   tribes: {
     portalAr: 'العشائر والأنساب',
@@ -154,7 +164,7 @@ const PORTAL_PREVIEW_META: Record<
     descSdh: 'نەخشەی عەشیرەتەیل و هۆزەیل کورد فیلی لە عێراق و ئێران و دەرەوەی وڵات.',
     titleEn: 'Tribes & Genealogies — Wiki Feyli',
     descEn: 'Interactive directory of Feyli Kurdish tribes, clans, and lineages across Iraq, Iran, and the diaspora.',
-    image: '/assets/images/ilam_wali_fortress_1795647836912.jpg'
+    image: '/assets/og/ilam.jpg'
   },
   documents: {
     portalAr: 'الوثائق والقرارات',
@@ -164,7 +174,7 @@ const PORTAL_PREVIEW_META: Record<
     descSdh: 'ئەرشیڤی بەڵگەنامە فەرمییەیل و بڕیارەیل مێژوویی و بڕیاری ٦٦٦ و هەڵوەشانەوەی.',
     titleEn: 'Documents & Decrees — Wiki Feyli',
     descEn: 'Official archival decrees, treaties, judicial rulings, and Decree 666 records.',
-    image: '/assets/images/ilam_wali_fortress_1795647836912.jpg'
+    image: '/assets/og/ilam.jpg'
   },
   martyrs: {
     portalAr: 'بوابة الشهداء',
@@ -174,7 +184,7 @@ const PORTAL_PREVIEW_META: Record<
     descSdh: 'بەڵگەنامەکردنی شەهیدەیل کۆچپێکردنی زۆرەملێ و ونکراوەیل و یادەوەری گشتیی فیلی.',
     titleEn: 'Martyrs Portal — Wiki Feyli',
     descEn: 'Documenting martyrs of forced deportation, disappearance, and Feyli collective memory.',
-    image: '/assets/images/feyli_memorial_courtyard_1795647838673.jpg'
+    image: '/assets/og/memorial.jpg'
   },
   media: {
     portalAr: 'بوابة الفيديو والصور',
@@ -184,7 +194,7 @@ const PORTAL_PREVIEW_META: Record<
     descSdh: 'ئەرشیڤی وێنەیل مێژوویی و بەڵگەنامەیی و ڕاپۆرتەیل ڤیدیۆیی کەلەپووری فیلی.',
     titleEn: 'Video & Photo Archive — Wiki Feyli',
     descEn: 'Historical photography, archival media, and documentary footage of Feyli Kurdish heritage.',
-    image: '/assets/images/baghdad_shorja_bazaar_1795647836203.jpg'
+    image: '/assets/og/shorja.jpg'
   },
   timeline: {
     portalAr: 'الخط الزمني',
@@ -194,7 +204,7 @@ const PORTAL_PREVIEW_META: Record<
     descSdh: 'وێستگەیل مێژوویی بەڵگەنامەکریای لە سەردەمە کۆنەکانەوە تا سەدەی بیستەم و ئەمڕوو.',
     titleEn: 'Historical Timeline — Wiki Feyli',
     descEn: 'Chronological milestones from ancient and medieval history to the 20th century and modern era.',
-    image: '/assets/images/khanaqin_alwand_bridge_1795647834570.jpg'
+    image: '/assets/og/khanaqin.jpg'
   },
   dictionary: {
     portalAr: 'القاموس والأمثال',
@@ -204,7 +214,7 @@ const PORTAL_PREVIEW_META: Record<
     descSdh: 'فەرهەنگ کارلێکەرانەی کوردیی خوارگ (فیلی) و پەندەیل پێشینان و وتەیل کەلەپووری.',
     titleEn: 'Feyli Dictionary & Proverbs — Wiki Feyli',
     descEn: 'Interactive Southern Kurdish (Feyli) lexicon, proverbs, and traditional expressions.',
-    image: '/assets/images/feyli_heritage_crafts_1795647837850.jpg'
+    image: '/assets/og/crafts.jpg'
   }
 };
 
@@ -251,15 +261,18 @@ function truncatePreviewDesc(text: string, maxLen = 160): string {
 
 function toAbsolutePreviewImage(baseUrl: string, rawImage?: string, portalAr?: string): string {
   const cleaned = rawImage?.trim();
-  const isSvg = cleaned ? /\.svg(?:$|[?#])/i.test(cleaned) : false;
-  if (cleaned && !isSvg) {
+  const isUnsupportedForScrapers = cleaned
+    ? /\.(?:svg|webp|avif)(?:$|[?#])/i.test(cleaned)
+    : false;
+  if (cleaned && !isUnsupportedForScrapers) {
     if (/^https?:\/\//i.test(cleaned)) return cleaned;
     const normalizedPath = cleaned.startsWith('/src/assets/images/')
       ? cleaned.replace('/src/assets/images/', '/assets/images/')
       : cleaned.startsWith('/')
         ? cleaned
         : `/${cleaned}`;
-    return `${baseUrl}${normalizedPath}`;
+    const optimizedPath = LEGACY_TO_OG_IMAGE[normalizedPath] || normalizedPath;
+    return `${baseUrl}${optimizedPath}`;
   }
   const fallbackRel = (portalAr && PORTAL_AR_TO_IMAGE[portalAr]) || DEFAULT_OG_IMAGE_REL;
   return `${baseUrl}${fallbackRel}`;
@@ -471,7 +484,7 @@ async function resolvePagePreviewMeta(req: Request): Promise<PagePreviewMeta> {
         'Learn about Wiki Feyli’s mission, editorial standards, and nine thematic portals.'
       ),
       canonical,
-      image: `${baseUrl}/assets/images/feyli_heritage_crafts_1795647837850.jpg`,
+      image: `${baseUrl}/assets/og/crafts.jpg`,
       imageAlt: title,
       ogType: 'website',
       ogLocale
@@ -492,7 +505,7 @@ async function resolvePagePreviewMeta(req: Request): Promise<PagePreviewMeta> {
         'Review Wiki Feyli’s privacy policy, terms of use, and CC BY-SA 4.0 open content license.'
       ),
       canonical,
-      image: `${baseUrl}/assets/images/ilam_wali_fortress_1795647836912.jpg`,
+      image: `${baseUrl}/assets/og/ilam.jpg`,
       imageAlt: title,
       ogType: 'website',
       ogLocale
@@ -630,10 +643,18 @@ function injectPreviewMetaIntoHtml(html: string, meta: PagePreviewMeta): string 
   );
 
   const ogImageMime = inferOgImageMimeType(meta.image);
+  if (/<meta\s+property="og:image:type"[\s\S]*?\/>/i.test(out)) {
+    out = out.replace(
+      /<meta\s+property="og:image:type"[\s\S]*?\/>/i,
+      `<meta property="og:image:type" content="${ogImageMime}" />`
+    );
+  }
   const extraTags = [
     `<link rel="canonical" href="${safeUrl}" />`,
     `<meta property="og:url" content="${safeUrl}" />`,
-    `<meta property="og:image:type" content="${ogImageMime}" />`,
+    !/<meta\s+property="og:image:type"[\s\S]*?\/>/i.test(out)
+      ? `<meta property="og:image:type" content="${ogImageMime}" />`
+      : '',
     meta.image.startsWith('https://')
       ? `<meta property="og:image:secure_url" content="${safeImg}" />`
       : ''
@@ -1488,6 +1509,334 @@ async function startServer() {
     } catch (err) {
       const formatted = formatGeminiError(err);
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // External Link Preview API (hardened against internal/private network access)
+  interface ExternalLinkPreviewResult {
+    url: string;
+    hostname: string;
+    siteName: string;
+    title: string;
+    description: string;
+    image: string;
+    favicon: string;
+  }
+
+  const externalPreviewCache = new Map<
+    string,
+    { expiresAt: number; data: ExternalLinkPreviewResult }
+  >();
+  const previewRateLimits = new Map<string, { count: number; resetAt: number }>();
+
+  function isBlockedIpAddress(ip: string): boolean {
+    const normalized = ip.trim().toLowerCase();
+    if (!normalized) return true;
+    if (normalized.startsWith('::ffff:')) {
+      return isBlockedIpAddress(normalized.slice(7));
+    }
+    const family = net.isIP(normalized);
+    if (family === 4) {
+      const octets = normalized.split('.').map((n) => Number(n));
+      if (octets.length !== 4 || octets.some((n) => Number.isNaN(n) || n < 0 || n > 255)) {
+        return true;
+      }
+      const [a, b] = octets;
+      if (a === 0 || a === 10 || a === 127) return true;
+      if (a === 169 && b === 254) return true;
+      if (a === 172 && b >= 16 && b <= 31) return true;
+      if (a === 192 && b === 168) return true;
+      if (a === 100 && b >= 64 && b <= 127) return true;
+      if (a === 192 && b === 0) return true;
+      if (a === 198 && (b === 18 || b === 19)) return true;
+      if (a >= 224) return true;
+      return false;
+    }
+    if (family === 6) {
+      if (
+        normalized === '::' ||
+        normalized === '::1' ||
+        normalized.startsWith('fc') ||
+        normalized.startsWith('fd') ||
+        normalized.startsWith('fe8') ||
+        normalized.startsWith('fe9') ||
+        normalized.startsWith('fea') ||
+        normalized.startsWith('feb') ||
+        normalized.startsWith('ff')
+      ) {
+        return true;
+      }
+      return false;
+    }
+    return true;
+  }
+
+  async function validateExternalPreviewUrl(rawUrl: string): Promise<URL | null> {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      return null;
+    }
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return null;
+    if (parsed.username || parsed.password) return null;
+    const host = parsed.hostname.trim().toLowerCase();
+    if (
+      !host ||
+      host === 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === 'metadata.google.internal'
+    ) {
+      return null;
+    }
+    if (net.isIP(host)) {
+      return isBlockedIpAddress(host) ? null : parsed;
+    }
+    try {
+      const records = await dns.lookup(host, { all: true });
+      if (!records.length) return null;
+      for (const rec of records) {
+        if (isBlockedIpAddress(rec.address)) {
+          return null;
+        }
+      }
+      return parsed;
+    } catch {
+      return null;
+    }
+  }
+
+  function decodeHtmlEntities(raw: string): string {
+    return raw
+      .replace(/&amp;/gi, '&')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&#(\d+);/g, (_m, dec) => {
+        const code = Number(dec);
+        return code > 31 && code < 0x10ffff ? String.fromCodePoint(code) : '';
+      })
+      .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => {
+        const code = parseInt(hex, 16);
+        return code > 31 && code < 0x10ffff ? String.fromCodePoint(code) : '';
+      })
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function extractMetaTagValue(htmlHead: string, attrName: 'property' | 'name', key: string): string {
+    const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const patterns = [
+      new RegExp(
+        `<meta[^>]+${attrName}=["']${escaped}["'][^>]+content=["']([^"']+)["']`,
+        'i'
+      ),
+      new RegExp(
+        `<meta[^>]+content=["']([^"']+)["'][^>]+${attrName}=["']${escaped}["']`,
+        'i'
+      )
+    ];
+    for (const re of patterns) {
+      const m = htmlHead.match(re);
+      if (m?.[1]) return decodeHtmlEntities(m[1]);
+    }
+    return '';
+  }
+
+  function resolveSafeAssetUrl(candidate: string, base: URL): string {
+    const cleaned = candidate.trim();
+    if (!cleaned) return '';
+    try {
+      const resolved = new URL(cleaned, base);
+      if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') return '';
+      if (resolved.username || resolved.password) return '';
+      return resolved.toString();
+    } catch {
+      return '';
+    }
+  }
+
+  app.get('/api/link-preview', async (req: Request, res: Response) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    if (!rawUrl || rawUrl.length > 1000) {
+      res.status(400).json({ error: 'Invalid URL parameter' });
+      return;
+    }
+
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const bucket = previewRateLimits.get(clientIp);
+    if (bucket && bucket.resetAt > now) {
+      if (bucket.count >= 45) {
+        res.status(429).json({ error: 'Too many preview requests' });
+        return;
+      }
+      bucket.count += 1;
+    } else {
+      previewRateLimits.set(clientIp, { count: 1, resetAt: now + 60_000 });
+    }
+
+    const validatedInitial = await validateExternalPreviewUrl(rawUrl);
+    if (!validatedInitial) {
+      res.status(400).json({ error: 'URL is not allowed for preview' });
+      return;
+    }
+
+    const cacheKey = validatedInitial.toString();
+    const cached = externalPreviewCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json(cached.data);
+      return;
+    }
+
+    const hostname = validatedInitial.hostname.replace(/^www\./, '');
+    const fallbackResult: ExternalLinkPreviewResult = {
+      url: cacheKey,
+      hostname,
+      siteName: hostname,
+      title: hostname,
+      description: '',
+      image: '',
+      favicon: `${validatedInitial.origin}/favicon.ico`
+    };
+
+    try {
+      let currentUrl = validatedInitial;
+      let response: globalThis.Response | null = null;
+
+      for (let hop = 0; hop <= 3; hop += 1) {
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 3500);
+        try {
+          response = await fetch(currentUrl.toString(), {
+            method: 'GET',
+            redirect: 'manual',
+            signal: controller.signal,
+            headers: {
+              'User-Agent': 'WikiFeyliLinkPreview/1.0 (+https://wikifeyli.org)',
+              Accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.1',
+              'Accept-Language': 'ar,ku,en;q=0.8'
+            }
+          });
+        } finally {
+          clearTimeout(timeout);
+        }
+
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get('location');
+          if (!location) break;
+          let nextUrlStr: string;
+          try {
+            nextUrlStr = new URL(location, currentUrl).toString();
+          } catch {
+            break;
+          }
+          const validatedNext = await validateExternalPreviewUrl(nextUrlStr);
+          if (!validatedNext) {
+            res.status(400).json({ error: 'Redirect target is not allowed' });
+            return;
+          }
+          currentUrl = validatedNext;
+          continue;
+        }
+        break;
+      }
+
+      if (!response || !response.ok) {
+        externalPreviewCache.set(cacheKey, { expiresAt: now + 5 * 60_000, data: fallbackResult });
+        res.json(fallbackResult);
+        return;
+      }
+
+      const contentType = (response.headers.get('content-type') || '').toLowerCase();
+      if (!contentType.includes('text/html') && !contentType.includes('application/xhtml+xml')) {
+        externalPreviewCache.set(cacheKey, { expiresAt: now + 10 * 60_000, data: fallbackResult });
+        res.json(fallbackResult);
+        return;
+      }
+
+      // Stream up to 180 KB max and stop early after </head>
+      const reader = response.body?.getReader();
+      let html = '';
+      if (reader) {
+        const decoder = new TextDecoder('utf-8');
+        let bytesRead = 0;
+        const maxBytes = 180 * 1024;
+        while (bytesRead < maxBytes) {
+          const { done, value } = await reader.read();
+          if (done || !value) break;
+          bytesRead += value.byteLength;
+          html += decoder.decode(value, { stream: true });
+          if (/<\/head>/i.test(html)) {
+            await reader.cancel().catch(() => {});
+            break;
+          }
+        }
+      } else {
+        html = (await response.text()).slice(0, 180 * 1024);
+      }
+
+      const headMatch = html.match(/<head[^>]*>([\s\S]*?)<\/head>/i);
+      const headChunk = headMatch ? headMatch[1] : html.slice(0, 60_000);
+
+      const rawTitleMatch = headChunk.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const titleTag = rawTitleMatch ? decodeHtmlEntities(rawTitleMatch[1]) : '';
+      const ogTitle =
+        extractMetaTagValue(headChunk, 'property', 'og:title') ||
+        extractMetaTagValue(headChunk, 'name', 'twitter:title');
+      const ogDesc =
+        extractMetaTagValue(headChunk, 'property', 'og:description') ||
+        extractMetaTagValue(headChunk, 'name', 'twitter:description') ||
+        extractMetaTagValue(headChunk, 'name', 'description');
+      const ogSiteName =
+        extractMetaTagValue(headChunk, 'property', 'og:site_name') ||
+        currentUrl.hostname.replace(/^www\./, '');
+      const ogImageRaw =
+        extractMetaTagValue(headChunk, 'property', 'og:image') ||
+        extractMetaTagValue(headChunk, 'property', 'og:image:secure_url') ||
+        extractMetaTagValue(headChunk, 'name', 'twitter:image');
+      const iconMatch =
+        headChunk.match(
+          /<link[^>]+rel=["'][^"']*icon[^"']*["'][^>]+href=["']([^"']+)["']/i
+        ) ||
+        headChunk.match(
+          /<link[^>]+href=["']([^"']+)["'][^>]+rel=["'][^"']*icon[^"']*["']/i
+        );
+
+      const finalResult: ExternalLinkPreviewResult = {
+        url: currentUrl.toString(),
+        hostname: currentUrl.hostname.replace(/^www\./, ''),
+        siteName: ogSiteName.slice(0, 80),
+        title: (ogTitle || titleTag || currentUrl.hostname.replace(/^www\./, '')).slice(0, 180),
+        description: truncatePreviewDesc(ogDesc, 200),
+        image: resolveSafeAssetUrl(ogImageRaw, currentUrl),
+        favicon:
+          resolveSafeAssetUrl(iconMatch?.[1] || '', currentUrl) ||
+          `${currentUrl.origin}/favicon.ico`
+      };
+
+      if (externalPreviewCache.size >= 300) {
+        const firstKey = externalPreviewCache.keys().next().value;
+        if (firstKey) externalPreviewCache.delete(firstKey);
+      }
+      externalPreviewCache.set(cacheKey, {
+        expiresAt: now + 15 * 60_000,
+        data: finalResult
+      });
+
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.json(finalResult);
+    } catch {
+      externalPreviewCache.set(cacheKey, {
+        expiresAt: now + 5 * 60_000,
+        data: fallbackResult
+      });
+      res.json(fallbackResult);
     }
   });
 
